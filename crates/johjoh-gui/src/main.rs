@@ -63,6 +63,7 @@ struct Johjoh {
     generic_games: Vec<Game>,
     destination: Option<PathBuf>,
     overwrite: bool,
+    latest_release: bool,
     running: Option<Running>,
     outcome: Option<Outcome>,
     show_details: bool,
@@ -83,6 +84,7 @@ impl Johjoh {
             generic_games: Vec::new(),
             destination: None,
             overwrite: false,
+            latest_release: false,
             running: None,
             outcome: None,
             show_details: false,
@@ -235,6 +237,12 @@ impl Johjoh {
             destination,
             overwrite_generated: self.overwrite,
             title_image: None,
+            port_release: if self.latest_release {
+                johjoh_core::ReleasePolicy::Latest { refresh: false, offline: false }
+            } else {
+                johjoh_core::ReleasePolicy::Bundled
+            },
+            app_3dsx_overrides: Default::default(),
             dry_run: false,
         };
         let cancel = worker::run(
@@ -316,6 +324,7 @@ fn stage_text(stage: Stage) -> &'static str {
         Stage::AssembleCia => "Building the forwarder CIA",
         Stage::InspectCia => "Checking the forwarder CIA",
         Stage::StageApp => "Copying the app",
+        Stage::FetchRelease => "Getting the latest release",
         Stage::Commit => "Moving files into place",
         Stage::Done => "Done",
     }
@@ -338,6 +347,9 @@ fn advice(kind: ErrorKind) -> &'static str {
         }
         ErrorKind::Verification => "An output did not match what was written. Check the destination drive and try again.",
         ErrorKind::Cancelled => "Nothing was changed in the destination.",
+        ErrorKind::Release => {
+            "The latest Kohjoh/Sinjoh release could not be downloaded or verified. Check your connection (GitHub limits anonymous requests per hour), or untick the latest-release option to use the copy johjoh ships with."
+        }
         ErrorKind::Io => "Check that the destination has free space and that you can write to it.",
     }
 }
@@ -568,6 +580,19 @@ impl Johjoh {
                         cx.notify();
                     })),
             )
+            .child(
+                Checkbox::new("latest-release", "Download the latest Kohjoh/Sinjoh release")
+                    .checked(self.latest_release)
+                    .disabled(busy)
+                    .on_change(cx.listener(|view, s: &CheckState, _, cx| {
+                        view.latest_release = *s == CheckState::On;
+                        cx.notify();
+                    })),
+            )
+            .child(caption(
+                "Off: use the app johjoh ships with. On: fetch the newest stable release from GitHub, verified and cached for next time.",
+                cx,
+            ))
     }
 
     fn render_outcome(&mut self, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {

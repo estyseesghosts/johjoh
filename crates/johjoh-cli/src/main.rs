@@ -57,8 +57,86 @@ struct Common {
     dry_run: bool,
 }
 
+#[derive(Args)]
+struct ReleaseArgs {
+    /// Where the .3dsx comes from: the copy johjoh ships with, or the newest
+    /// stable Kohjoh/Sinjoh release from GitHub (verified, cached).
+    #[arg(long, value_enum, default_value = "bundled")]
+    port_release: PortReleaseArg,
+    /// With --port-release latest: download again even if cached.
+    #[arg(long)]
+    refresh_releases: bool,
+    /// With --port-release latest: use only the cache; no network.
+    #[arg(long)]
+    offline: bool,
+    /// Use your own .3dsx for a game (GAME=PATH, repeatable). Wins over --port-release.
+    #[arg(long, value_name = "GAME=PATH")]
+    app_3dsx: Vec<String>,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum PortReleaseArg {
+    Bundled,
+    Latest,
+}
+
+impl ReleaseArgs {
+    fn policy(&self) -> Result<johjoh_core::ReleasePolicy, Error> {
+        match self.port_release {
+            PortReleaseArg::Latest => Ok(johjoh_core::ReleasePolicy::Latest { refresh: self.refresh_releases, offline: self.offline }),
+            PortReleaseArg::Bundled if self.refresh_releases || self.offline => Err(Error::new(
+                ErrorKind::InvalidArguments,
+                "--refresh-releases and --offline only apply with --port-release latest",
+            )),
+            PortReleaseArg::Bundled => Ok(johjoh_core::ReleasePolicy::Bundled),
+        }
+    }
+
+    fn overrides(&self) -> Result<std::collections::BTreeMap<Game, PathBuf>, Error> {
+        let mut m = std::collections::BTreeMap::new();
+        for a in &self.app_3dsx {
+            let (g, p) = a.split_once('=').ok_or_else(|| Error::new(ErrorKind::InvalidArguments, format!("--app-3dsx expects GAME=PATH, got {a:?}")))?;
+            let game = parse_game(g)?;
+            if m.insert(game, PathBuf::from(p)).is_some() {
+                return Err(Error::new(ErrorKind::InvalidArguments, format!("--app-3dsx given twice for {g}")));
+            }
+        }
+        Ok(m)
+    }
+}
+
+fn parse_game(g: &str) -> Result<Game, Error> {
+    Game::from_key(g).ok_or_else(|| Error::new(ErrorKind::InvalidArguments, format!("unknown game {g:?}: use heartgold, soulsilver or platinum")))
+}
+
+#[derive(Subcommand)]
+enum ReleaseCmd {
+    /// Show the newest stable release for each game (network read only).
+    Latest {
+        #[arg(long)]
+        game: Vec<String>,
+    },
+    /// Download (or reuse) and verify the newest release files into the cache.
+    Fetch {
+        #[arg(long)]
+        game: Vec<String>,
+        #[arg(long)]
+        refresh: bool,
+        #[arg(long)]
+        offline: bool,
+        /// Also fetch the port's asset-preparation archive (johjoh's own packer does not need it).
+        #[arg(long)]
+        with_tools: bool,
+    },
+}
+
 #[derive(Subcommand)]
 enum Cmd {
+    /// Look up or download Kohjoh/Sinjoh releases.
+    Release {
+        #[command(subcommand)]
+        cmd: ReleaseCmd,
+    },
     /// Identify a ROM and show its metadata (read-only).
     Inspect { rom: PathBuf },
     /// Show exactly what `build` would write (read-only).
@@ -86,6 +164,8 @@ enum Cmd {
         sd_root: Option<PathBuf>,
         #[command(flatten)]
         common: Common,
+        #[command(flatten)]
+        release: ReleaseArgs,
     },
     /// Build only forwarder CIA(s) into a folder.
     Forwarder {
@@ -247,13 +327,15 @@ fn run(cli: Cli, out: &mut Out) -> Result<(), Error> {
                 destination: dest,
                 overwrite_generated: true, // show conflicts rather than failing
                 title_image: None,
+                port_release: Default::default(),
+                app_3dsx_overrides: Default::default(),
                 dry_run: true,
             };
             let plan = johjoh_core::build::plan(&req, &mut |e: Event| out.event(e), &cancel)?;
             print_plan(out, &plan, true);
             Ok(())
         }
-        Cmd::Build { roms, kind: k, out: dest, sd_root, common } => {
+        Cmd::Build { roms, kind: k, out: dest, sd_root, common, release } => {
             let req = BuildRequest {
                 roms,
                 games_without_rom: vec![],
@@ -263,6 +345,8 @@ fn run(cli: Cli, out: &mut Out) -> Result<(), Error> {
                 destination: dest.or(sd_root).unwrap(),
                 overwrite_generated: common.overwrite_generated,
                 title_image: common.title_image,
+                port_release: release.policy()?,
+                app_3dsx_overrides: release.overrides()?,
                 dry_run: common.dry_run,
             };
             let (plan, report) = johjoh_core::build::build(&req, &mut |e: Event| out.event(e), &cancel)?;
@@ -288,6 +372,8 @@ fn run(cli: Cli, out: &mut Out) -> Result<(), Error> {
                 destination: dest,
                 overwrite_generated: common.overwrite_generated,
                 title_image: common.title_image,
+                port_release: Default::default(),
+                app_3dsx_overrides: Default::default(),
                 dry_run: common.dry_run,
             };
             let (plan, report) = johjoh_core::build::build(&req, &mut |e: Event| out.event(e), &cancel)?;
@@ -297,6 +383,7 @@ fn run(cli: Cli, out: &mut Out) -> Result<(), Error> {
             }
             Ok(())
         }
+        Cmd::Release { cmd } => run_release(out, cmd),
         Cmd::Verify { dir } => {
             let checks = johjoh_core::verify::verify_package(&dir)?;
             let failed = checks.iter().filter(|c| !c.ok).count();
@@ -364,4 +451,56 @@ fn main() -> ExitCode {
             ExitCode::from(e.kind.exit_code() as u8)
         }
     }
+}
+
+fn selected_games(names: &[String]) -> Result<Vec<Game>, Error> {
+    if names.is_empty() {
+        return Ok(Game::ALL.to_vec());
+    }
+    names.iter().map(|g| parse_game(g)).collect()
+}
+
+fn run_release(out: &mut Out, cmd: ReleaseCmd) -> Result<(), Error> {
+    let client = johjoh_release::Client::new()?;
+    match cmd {
+        ReleaseCmd::Latest { game } => {
+            for g in selected_games(&game)? {
+                let r = client.resolve_latest(g, false)?;
+                if out.json {
+                    out.line(serde_json::json!({ "schema": SCHEMA, "type": "release", "game": g.key(), "repo": r.repo, "tag": r.tag, "asset": r.app.name }));
+                } else {
+                    println!("{:<10} {} {}  ({})", g.key(), r.repo, r.tag, r.app.name);
+                }
+            }
+        }
+        ReleaseCmd::Fetch { game, refresh, offline, with_tools } => {
+            let opts = johjoh_release::Options { refresh, offline };
+            let show = !(out.json || out.quiet);
+            for g in selected_games(&game)? {
+                let mut last = 101u64;
+                let mut progress = |done: u64, total: Option<u64>| {
+                    if let (true, Some(t)) = (show, total.filter(|t| *t > 0)) {
+                        let pct = done * 100 / t / 10 * 10;
+                        if pct != last {
+                            last = pct;
+                            eprintln!("[{}] {pct}%", g.key());
+                        }
+                    }
+                    true
+                };
+                let mut files = vec![client.fetch_app(g, &opts, &mut progress)?];
+                if with_tools {
+                    files.push(client.fetch_tools(g, &opts, &mut progress)?);
+                }
+                for f in files {
+                    if out.json {
+                        out.line(serde_json::json!({ "schema": SCHEMA, "type": "release-file", "file": f }));
+                    } else {
+                        println!("{:<10} {} {}  {}{}", g.key(), f.tag, f.asset, f.path.display(), if f.cached { "  (cached)" } else { "" });
+                    }
+                }
+            }
+        }
+    }
+    Ok(())
 }

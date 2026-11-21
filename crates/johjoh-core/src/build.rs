@@ -20,7 +20,7 @@ use johjoh_profiles::Game;
 use johjoh_rom::{nitrofs, VerifiedRom};
 
 use crate::art::{self, ForwarderArt};
-use crate::{ArtMode, BuildRequest, Cancel, Error, ErrorKind, Event, Events, Layout, PackageKind, Stage};
+use crate::{App, ArtMode, BuildRequest, Cancel, Error, ErrorKind, Event, Events, Layout, PackageKind, Stage};
 
 pub const BUILD_JSON: &str = "johjoh-build.json";
 
@@ -77,7 +77,7 @@ pub struct BuildReport {
     pub warnings: Vec<String>,
 }
 
-fn ev(events: &mut dyn Events, game: Option<Game>, stage: Stage, done: u64, total: Option<u64>, note: impl Into<String>) {
+pub(crate) fn ev(events: &mut dyn Events, game: Option<Game>, stage: Stage, done: u64, total: Option<u64>, note: impl Into<String>) {
     events.emit(Event { game, stage, done, total, note: note.into() });
 }
 
@@ -105,6 +105,22 @@ fn to_native(dest: &Path, rel: &str) -> PathBuf {
 
 fn is_link(path: &Path) -> bool {
     fs::symlink_metadata(path).map(|m| m.file_type().is_symlink()).unwrap_or(false)
+}
+
+/// Defensive backstop: johjoh's owned outputs are fixed `.pak`,
+/// `.manifest.json`, `.3dsx`, `.cia` and build-record paths. If a path ever
+/// looks like save data, refuse it rather than risk deleting a player's
+/// progress. Nothing in the normal flow matches this.
+fn refuse_save_path(rel: &str) -> Result<(), Error> {
+    let lower = rel.to_ascii_lowercase();
+    let save_dir = rel.split('/').any(|c| c.eq_ignore_ascii_case("save") || c.eq_ignore_ascii_case("saves"));
+    if lower.ends_with(".sav") || lower.ends_with(".dsv") || save_dir {
+        return Err(Error::new(
+            ErrorKind::DestinationConflict,
+            format!("refusing to touch possible save data: {rel}"),
+        ));
+    }
+    Ok(())
 }
 
 /// Refuse destinations that are files, symlinks, or the system drive root.
@@ -233,7 +249,7 @@ pub fn plan(req: &BuildRequest, events: &mut dyn Events, cancel: &Cancel) -> Res
             return Err(Error::new(
                 ErrorKind::DestinationConflict,
                 format!(
-                    "these files already exist at the destination: {}. Re-run with --overwrite-generated (or tick \"Replace files johjoh made\") to replace them; saves and other files are never touched",
+                    "these files already exist at the destination: {}. Re-run with --overwrite-generated (or tick \"Replace files johjoh made\"); johjoh only replaces a file when its contents differ, and never touches saves or other files",
                     list.join(", ")
                 ),
             ));
@@ -256,7 +272,7 @@ fn run_id() -> String {
     format!("{}-{:x}", std::process::id(), t)
 }
 
-fn check_cancel(cancel: &Cancel) -> Result<(), Error> {
+pub(crate) fn check_cancel(cancel: &Cancel) -> Result<(), Error> {
     if cancel.is_cancelled() {
         Err(Error::new(ErrorKind::Cancelled, "cancelled; nothing was changed at the destination"))
     } else {
@@ -265,7 +281,14 @@ fn check_cancel(cancel: &Cancel) -> Result<(), Error> {
 }
 
 /// Execute a plan. Verifies everything before committing.
-pub fn execute(req: &BuildRequest, plan: &Plan, bundle: &Bundle, events: &mut dyn Events, cancel: &Cancel) -> Result<BuildReport, Error> {
+pub fn execute(
+    req: &BuildRequest,
+    plan: &Plan,
+    bundle: &Bundle,
+    apps: &BTreeMap<Game, App>,
+    events: &mut dyn Events,
+    cancel: &Cancel,
+) -> Result<BuildReport, Error> {
     let dest = &plan.destination;
     fs::create_dir_all(dest)?;
     let run = run_id();
@@ -325,11 +348,13 @@ pub fn execute(req: &BuildRequest, plan: &Plan, bundle: &Bundle, events: &mut dy
             }
             OutputKind::App => {
                 let g = game.unwrap();
+                let app = apps.get(&g).ok_or_else(|| {
+                    Error::new(ErrorKind::Release, format!("no .3dsx was resolved for {g}"))
+                })?;
                 ev(events, game, Stage::StageApp, 0, None, format!("staging {}", g.profile().app_3dsx_name));
-                let r = &bundle.game(g)?.app_3dsx;
-                fs::copy(bundle.verified_ref(r)?, &target)?;
-                if !sha256_file(&target)?.eq_ignore_ascii_case(&r.sha256) {
-                    return Err(Error::new(ErrorKind::Verification, format!("the staged {} does not match the bundle", o.path)));
+                fs::copy(&app.path, &target)?;
+                if !sha256_file(&target)?.eq_ignore_ascii_case(&app.sha256) {
+                    return Err(Error::new(ErrorKind::Verification, format!("the staged {} does not match {}", o.path, app.path.display())));
                 }
             }
             OutputKind::Cia => {
@@ -353,7 +378,7 @@ pub fn execute(req: &BuildRequest, plan: &Plan, bundle: &Bundle, events: &mut dy
     }
     if let Some(o) = plan.outputs.iter().find(|o| o.kind == OutputKind::BuildRecord) {
         let target = stage_path(&o.path)?;
-        let text = build_record(req, plan, bundle, &arts, &outputs, &to_native(dest, BUILD_JSON));
+        let text = build_record(req, plan, bundle, apps, &arts, &outputs, &to_native(dest, BUILD_JSON));
         fs::write(&target, text)?;
         outputs.push(WrittenOutput { path: o.path.clone(), game: None, kind: o.kind, sha256: sha256_file(&target)?, size: fs::metadata(&target)?.len() });
         staged.push((o.clone(), target));
@@ -361,7 +386,8 @@ pub fn execute(req: &BuildRequest, plan: &Plan, bundle: &Bundle, events: &mut dy
 
     check_cancel(cancel)?;
     ev(events, None, Stage::Commit, 0, Some(staged.len() as u64), "moving files into place");
-    commit(dest, &run, &staged)?;
+    let hashes: BTreeMap<String, String> = outputs.iter().map(|o| (o.path.clone(), o.sha256.clone())).collect();
+    commit(dest, &run, &staged, &hashes, req.overwrite_generated)?;
     ev(events, None, Stage::Done, staged.len() as u64, Some(staged.len() as u64), "done");
     Ok(BuildReport { destination: dest.clone(), outputs, warnings })
 }
@@ -446,6 +472,7 @@ fn build_record(
     req: &BuildRequest,
     plan: &Plan,
     bundle: &Bundle,
+    apps: &BTreeMap<Game, App>,
     arts: &BTreeMap<Game, ForwarderArt>,
     outputs: &[WrittenOutput],
     existing: &Path,
@@ -477,7 +504,7 @@ fn build_record(
                 "sha256": o.sha256,
                 "size": o.size,
                 "rom_sha1": rom.map(|r| r.sha1_hex()),
-                "port_version": gb.map(|b| b.port_version.clone()),
+                "port_version": apps.get(&g).map(|a| a.version.clone()).or_else(|| gb.map(|b| b.port_version.clone())),
             });
             if o.kind == OutputKind::Cia {
                 entry["art"] = json!(arts.get(&g).map(|a| a.origin));
@@ -491,9 +518,13 @@ fn build_record(
                 "rom": rom.map(|r| r.identity.label),
                 "kind": req.kind,
                 "art": arts.get(&g).map(|a| a.origin),
-                "port_version": gb.map(|b| b.port_version.clone()),
+                "port_version": apps.get(&g).map(|a| a.version.clone()).or_else(|| gb.map(|b| b.port_version.clone())),
                 "port_commit": gb.map(|b| b.source_commit.clone()),
-                "app_3dsx_sha256": gb.map(|b| b.app_3dsx.sha256.clone()),
+                "app_3dsx_sha256": apps.get(&g).map(|a| a.sha256.clone()).or_else(|| gb.map(|b| b.app_3dsx.sha256.clone())),
+                "app_source": apps.get(&g).map(|a| match &a.origin {
+                    crate::AppOrigin::Latest { repo, tag, url, digest_source } => json!({"kind": a.origin.record(), "repo": repo, "tag": tag, "url": url, "digest_source": digest_source}),
+                    o => json!({"kind": o.record()}),
+                }),
                 "forwarder_elf_sha256": gb.map(|b| b.forwarder_elf.sha256.clone()),
                 "cia_version": gb.map(|b| b.cia_version),
                 "pak_build_id": g.profile().pak_build_id,
@@ -513,16 +544,47 @@ fn build_record(
 }
 
 /// Move staged files into place with a journal; roll back on failure.
-fn commit(dest: &Path, run: &str, staged: &[(PlannedOutput, PathBuf)]) -> Result<(), Error> {
+///
+/// A destination file that already has the same SHA-256 as the staged file is
+/// left exactly as it is: no rename, no backup, no delete. Only a real
+/// content difference is replaced, and only with the user's explicit
+/// permission. Nothing outside `staged` is ever removed, so save data and
+/// unrelated files are untouched.
+fn commit(
+    dest: &Path,
+    run: &str,
+    staged: &[(PlannedOutput, PathBuf)],
+    hashes: &BTreeMap<String, String>,
+    replace: bool,
+) -> Result<(), Error> {
     let journal = dest.join(format!(".johjoh-journal-{run}.json"));
     let list: Vec<&str> = staged.iter().map(|(o, _)| o.path.as_str()).collect();
     fs::write(&journal, serde_json::to_string(&serde_json::json!({ "run": run, "outputs": list })).unwrap())?;
     let mut done: Vec<(PathBuf, Option<PathBuf>)> = Vec::new();
     let result = (|| -> Result<(), Error> {
         for (o, src) in staged {
+            refuse_save_path(&o.path)?;
             let target = to_native(dest, &o.path);
             if let Some(parent) = target.parent() {
                 fs::create_dir_all(parent)?;
+            }
+            if target.exists() {
+                let existing = sha256_file(&target)?;
+                let fresh = hashes.get(&o.path).map(String::as_str).unwrap_or("");
+                // Identical bytes: keep the user's file (and its timestamps)
+                // untouched rather than rewriting the same content.
+                if !fresh.is_empty() && existing.eq_ignore_ascii_case(fresh) {
+                    continue;
+                }
+                if !replace {
+                    return Err(Error::new(
+                        ErrorKind::DestinationConflict,
+                        format!(
+                            "{} already exists with different contents; tick \"Replace files johjoh made\" to replace it (johjoh never touches save data or other files)",
+                            o.path
+                        ),
+                    ));
+                }
             }
             let backup = if target.exists() {
                 let mut name = target.file_name().unwrap().to_os_string();
@@ -586,6 +648,82 @@ pub fn build(req: &BuildRequest, events: &mut dyn Events, cancel: &Cancel) -> Re
         return Ok((plan, None));
     }
     let bundle = crate::load_bundle()?;
-    let report = execute(req, &plan, &bundle, events, cancel)?;
+    let apps = crate::release::resolve_apps(req, &plan, &bundle, events, cancel)?;
+    let mut report = execute(req, &plan, &bundle, &apps, events, cancel)?;
+    for a in apps.values().filter(|a| a.origin != crate::AppOrigin::Bundled) {
+        report.warnings.push(format!(
+            "{}: {} is from {} {}",
+            a.game.key(),
+            a.game.profile().app_3dsx_name,
+            a.origin.record(),
+            a.version
+        ));
+    }
     Ok((plan, Some(report)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+
+    fn temp_dir() -> PathBuf {
+        let n = NEXT.fetch_add(1, Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!("johjoh-commit-test-{}-{n}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn output(rel: &str) -> PlannedOutput {
+        PlannedOutput { path: rel.to_string(), game: None, kind: OutputKind::Pak, exists: true, estimated_size: None }
+    }
+
+    #[test]
+    fn identical_files_are_left_untouched_and_different_ones_replaced() {
+        let dest = temp_dir();
+        fs::write(dest.join("same.pak"), b"same").unwrap();
+        let staged_same = dest.join("staged-same.pak");
+        fs::write(&staged_same, b"same").unwrap();
+        fs::write(dest.join("diff.pak"), b"old").unwrap();
+        let staged_diff = dest.join("staged-diff.pak");
+        fs::write(&staged_diff, b"new").unwrap();
+        let hashes = BTreeMap::from([
+            ("same.pak".to_string(), sha256_file(&staged_same).unwrap()),
+            ("diff.pak".to_string(), sha256_file(&staged_diff).unwrap()),
+        ]);
+        let staged = vec![(output("same.pak"), staged_same), (output("diff.pak"), staged_diff)];
+        commit(&dest, "test", &staged, &hashes, true).unwrap();
+        assert_eq!(fs::read(dest.join("same.pak")).unwrap(), b"same");
+        assert_eq!(fs::read(dest.join("diff.pak")).unwrap(), b"new");
+        let _ = fs::remove_dir_all(&dest);
+    }
+
+    #[test]
+    fn different_file_is_refused_without_permission() {
+        let dest = temp_dir();
+        fs::write(dest.join("diff.pak"), b"old").unwrap();
+        let staged = dest.join("staged-diff.pak");
+        fs::write(&staged, b"new").unwrap();
+        let hashes = BTreeMap::from([("diff.pak".to_string(), sha256_file(&staged).unwrap())]);
+        let staged = vec![(output("diff.pak"), staged)];
+        let e = commit(&dest, "test", &staged, &hashes, false).unwrap_err();
+        assert_eq!(e.kind, ErrorKind::DestinationConflict);
+        assert_eq!(fs::read(dest.join("diff.pak")).unwrap(), b"old");
+        let _ = fs::remove_dir_all(&dest);
+    }
+
+    #[test]
+    fn save_paths_are_refused() {
+        let dest = temp_dir();
+        let staged = dest.join("staged.sav");
+        fs::write(&staged, b"progress").unwrap();
+        let hashes = BTreeMap::from([("save/heartgold.sav".to_string(), sha256_file(&staged).unwrap())]);
+        let staged = vec![(output("save/heartgold.sav"), staged)];
+        let e = commit(&dest, "test", &staged, &hashes, true).unwrap_err();
+        assert_eq!(e.kind, ErrorKind::DestinationConflict);
+        let _ = fs::remove_dir_all(&dest);
+    }
 }

@@ -4,13 +4,16 @@
 pub mod art;
 pub mod build;
 pub mod inspect;
+pub mod release;
 pub mod verify;
 
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 pub use johjoh_profiles::{Game, GameProfile};
+pub use release::{App, AppOrigin, ReleasePolicy};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -50,10 +53,15 @@ pub struct BuildRequest {
     pub kind: PackageKind,
     pub layout: Layout,
     pub destination: PathBuf,
-    /// Replace files johjoh generates (never saves or unrelated files).
+    /// Replace files johjoh generated (never saves or unrelated files).
     pub overwrite_generated: bool,
     /// Explicit user-supplied title image (advanced override).
     pub title_image: Option<PathBuf>,
+    /// Which `.3dsx` each game uses: the bundled copy (default), the newest
+    /// stable release, or a local file named in `app_3dsx_overrides`.
+    pub port_release: ReleasePolicy,
+    /// Per-game local `.3dsx` override; wins over `port_release`.
+    pub app_3dsx_overrides: BTreeMap<Game, PathBuf>,
     pub dry_run: bool,
 }
 
@@ -70,6 +78,7 @@ pub enum Stage {
     AssembleCia,
     InspectCia,
     StageApp,
+    FetchRelease,
     Commit,
     Done,
 }
@@ -123,6 +132,8 @@ pub enum ErrorKind {
     Verification,
     Cancelled,
     Io,
+    /// A port release could not be resolved, downloaded or verified.
+    Release,
 }
 
 impl ErrorKind {
@@ -138,6 +149,7 @@ impl ErrorKind {
             ErrorKind::Verification => 9,
             ErrorKind::Cancelled => 10,
             ErrorKind::Io => 11,
+            ErrorKind::Release => 12,
         }
     }
 }
@@ -213,6 +225,17 @@ impl From<johjoh_ctr::CtrError> for Error {
 impl From<johjoh_profiles::bundle::BundleError> for Error {
     fn from(e: johjoh_profiles::bundle::BundleError) -> Self {
         Error::new(ErrorKind::MissingBundle, e.to_string())
+    }
+}
+
+impl From<johjoh_release::ReleaseError> for Error {
+    fn from(e: johjoh_release::ReleaseError) -> Self {
+        let kind = match &e {
+            johjoh_release::ReleaseError::Cancelled => ErrorKind::Cancelled,
+            johjoh_release::ReleaseError::Io(_) => ErrorKind::Io,
+            _ => ErrorKind::Release,
+        };
+        Error::new(kind, e.to_string())
     }
 }
 

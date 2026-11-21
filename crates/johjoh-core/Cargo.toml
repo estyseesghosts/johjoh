@@ -13,6 +13,7 @@ johjoh-rom = { workspace = true }
 johjoh-pak = { workspace = true }
 johjoh-art = { workspace = true }
 johjoh-ctr = { workspace = true }
+johjoh-release = { workspace = true }
 thiserror = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }

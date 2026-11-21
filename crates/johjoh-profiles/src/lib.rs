@@ -57,6 +57,32 @@ pub enum Port {
     Sinjoh,
 }
 
+impl Port {
+    pub fn display(self) -> &'static str {
+        match self {
+            Port::Kohjoh => "Kohjoh",
+            Port::Sinjoh => "Sinjoh",
+        }
+    }
+
+    /// GitHub repository that publishes this port's stable releases.
+    pub fn repo(self) -> &'static str {
+        match self {
+            Port::Kohjoh => "estyseesghosts/kohjoh",
+            Port::Sinjoh => "estyseesghosts/sinjoh",
+        }
+    }
+
+    /// Asset preparation tooling published with the port. johjoh builds game
+    /// data itself, so this is only fetched on explicit request.
+    pub fn tools_asset(self) -> &'static str {
+        match self {
+            Port::Kohjoh => "kohjoh-asset-tools.zip",
+            Port::Sinjoh => "sinjoh-asset-tools.zip",
+        }
+    }
+}
+
 /// How FAT entries become PAK records (docs/03). The two Python oracles
 /// differ and the shipped programs were built against each one's output.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -118,6 +144,21 @@ pub struct GameProfile {
 impl GameProfile {
     pub fn forwarder_target(&self) -> String {
         format!("/3ds/{}", self.app_3dsx_name)
+    }
+
+    /// GitHub repository that publishes this edition's port.
+    pub fn release_repo(&self) -> &'static str {
+        self.port.repo()
+    }
+
+    /// Exact asset name of the `.3dsx` in the port's release.
+    pub fn release_app_asset(&self) -> &'static str {
+        self.app_3dsx_name
+    }
+
+    /// Asset preparation tooling archive published with the port.
+    pub fn release_tools_asset(&self) -> &'static str {
+        self.port.tools_asset()
     }
 
     /// 64-bit application title ID makerom derives from category

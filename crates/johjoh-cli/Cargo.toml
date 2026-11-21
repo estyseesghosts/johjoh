@@ -15,6 +15,7 @@ path = "src/main.rs"
 johjoh-core = { workspace = true }
 johjoh-profiles = { workspace = true }
 johjoh-art = { workspace = true }
+johjoh-release = { workspace = true }
 clap = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }

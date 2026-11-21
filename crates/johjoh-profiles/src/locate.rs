@@ -11,6 +11,30 @@ use crate::bundle::{Bundle, BundleError, MANIFEST_RELATIVE};
 /// Environment override for developers and tests.
 pub const RESOURCES_ENV: &str = "JOHJOH_RESOURCES";
 
+/// Environment override for johjoh's per-user cache (releases, unpacked
+/// bundle). Mainly for tests and portable installs.
+pub const CACHE_ENV: &str = "JOHJOH_CACHE";
+
+/// johjoh's per-user cache root (`%LOCALAPPDATA%\johjoh` or
+/// `$XDG_CACHE_HOME/johjoh`, falling back to `~/.cache/johjoh`).
+pub fn cache_root() -> Option<PathBuf> {
+    if let Some(dir) = std::env::var_os(CACHE_ENV) {
+        let p = PathBuf::from(dir);
+        if !p.as_os_str().is_empty() {
+            return Some(p);
+        }
+    }
+    let base = if cfg!(windows) {
+        std::env::var_os("LOCALAPPDATA").map(PathBuf::from)
+    } else {
+        std::env::var_os("XDG_CACHE_HOME")
+            .map(PathBuf::from)
+            .filter(|p| p.is_absolute())
+            .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".cache")))
+    }?;
+    Some(base.join("johjoh"))
+}
+
 /// On-disk resource roots before the embedded bundle, in priority order.
 fn installed_candidates() -> Vec<PathBuf> {
     let mut out = Vec::new();

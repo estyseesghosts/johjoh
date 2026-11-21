@@ -22,15 +22,7 @@ include!(concat!(env!("OUT_DIR"), "/embedded_bundle.rs"));
 
 /// The per-user cache folder for this exact bundle.
 pub fn cache_dir() -> Option<PathBuf> {
-    let base = if cfg!(windows) {
-        std::env::var_os("LOCALAPPDATA").map(PathBuf::from)
-    } else {
-        std::env::var_os("XDG_CACHE_HOME")
-            .map(PathBuf::from)
-            .filter(|p| p.is_absolute())
-            .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".cache")))
-    }?;
-    Some(base.join("johjoh").join(format!("bundle-{BUNDLE_ID}")))
+    Some(crate::locate::cache_root()?.join(format!("bundle-{BUNDLE_ID}")))
 }
 
 /// Write (or repair) the cached copy and return the bundle, verified against
