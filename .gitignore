@@ -1,0 +1,20 @@
+/target/
+/dist/
+
+# Never commit game data or anything derived from a user's ROM.
+*.nds
+*.pak
+*.sav
+*.cia
+*.smdh
+*.bnr
+/private/
+/private-debug/
+title-layers/
+
+# Bundled binaries are staged locally by tools/stage-bundle.ps1 from pinned,
+# hash-recorded sources (bundled/manifests/bundle.toml); not tracked.
+/bundled/native/*/*
+!/bundled/native/*/tools.toml
+/bundled/game/*/*.elf
+/bundled/game/*/*.3dsx

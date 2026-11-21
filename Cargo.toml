@@ -1,0 +1,69 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/johjoh-profiles",
+    "crates/johjoh-rom",
+    "crates/johjoh-pak",
+    "crates/johjoh-art",
+    "crates/johjoh-ctr",
+    "crates/johjoh-core",
+    "crates/johjoh-cli",
+    "crates/johjoh-gui",
+]
+# `cargo build` / `cargo test` without `-p` stay headless: the GUI (GPUI +
+# Silvestris) is only built when asked for (`-p johjoh-gui` or `--workspace`).
+default-members = [
+    "crates/johjoh-profiles",
+    "crates/johjoh-rom",
+    "crates/johjoh-pak",
+    "crates/johjoh-art",
+    "crates/johjoh-ctr",
+    "crates/johjoh-core",
+    "crates/johjoh-cli",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.98"
+authors = ["terezi <jules@foxtails.me>"]
+license = "GPL-3.0-or-later"
+repository = "https://github.com/estyseesghosts/johjoh"
+
+[workspace.dependencies]
+johjoh-profiles = { path = "crates/johjoh-profiles" }
+johjoh-rom = { path = "crates/johjoh-rom" }
+johjoh-pak = { path = "crates/johjoh-pak" }
+johjoh-art = { path = "crates/johjoh-art" }
+johjoh-ctr = { path = "crates/johjoh-ctr" }
+johjoh-core = { path = "crates/johjoh-core" }
+johjoh-cli = { path = "crates/johjoh-cli" }
+
+thiserror = "2"
+sha1 = "0.10"
+sha2 = "0.10"
+hex = "0.4"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+toml = "0.8"
+clap = { version = "4", features = ["derive"] }
+png = "0.17"
+
+# GUI only. Silvestris is pinned to source-list-shell @ d1db8f0c; GPUI is
+# pinned to the exact Zed commit Silvestris (and Lotus) build against, so a
+# single GPUI is resolved. Moving either is a deliberate change.
+silvestris = { git = "https://github.com/estyseesghosts/silvestris", rev = "d1db8f0c6cbe80e80fb1dfebbb5c78990d2b9265" }
+gpui = { git = "https://github.com/zed-industries/zed", rev = "6b720973027999bae402df23d469026f4cced988", default-features = false }
+gpui_platform = { git = "https://github.com/zed-industries/zed", rev = "6b720973027999bae402df23d469026f4cced988", default-features = false }
+
+[profile.dev]
+debug = "line-tables-only"
+
+# ROM hashing and PAK streaming are slow unoptimised; keep debug builds usable.
+[profile.dev.package."*"]
+opt-level = 2
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1

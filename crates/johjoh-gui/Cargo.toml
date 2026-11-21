@@ -1,0 +1,28 @@
+[package]
+name = "johjoh-gui"
+description = "johjoh desktop app: GPUI + Silvestris (Aqua Light), single window."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "johjoh-gui"
+path = "src/main.rs"
+
+# The only crate allowed to depend on gpui / gpui_platform / silvestris
+# (docs/10 "Clear GUI/non-GUI boundary").
+[dependencies]
+johjoh-core = { workspace = true }
+johjoh-profiles = { workspace = true }
+gpui = { workspace = true }
+gpui_platform = { workspace = true }
+silvestris = { workspace = true }
+
+[features]
+# Release builds: one self-contained executable with the bundle inside.
+embedded-bundle = ["johjoh-core/embedded-bundle"]
+
+[target.'cfg(target_os = "linux")'.dependencies]
+gpui_platform = { workspace = true, features = ["wayland", "x11"] }

@@ -1,0 +1,14 @@
+[package]
+name = "johjoh-art"
+description = "NDS banner/icon decoding, RGBA images and the title-scene composition contract."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+
+[dependencies]
+johjoh-profiles = { workspace = true }
+johjoh-rom = { workspace = true }
+thiserror = { workspace = true }
+png = { workspace = true }

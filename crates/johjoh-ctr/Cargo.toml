@@ -1,0 +1,15 @@
+[package]
+name = "johjoh-ctr"
+description = "3DS-side packaging: SMDH, bundled makerom/bannertool runner, forwarder CIA assembly and inspection."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+
+[dependencies]
+johjoh-profiles = { workspace = true }
+johjoh-art = { workspace = true }
+thiserror = { workspace = true }
+sha2 = { workspace = true }
+hex = { workspace = true }

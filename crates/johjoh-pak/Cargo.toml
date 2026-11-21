@@ -1,0 +1,17 @@
+[package]
+name = "johjoh-pak"
+description = "Streaming PLATPAK v1 writer, strict reader and manifest.json, byte-identical to the ports' Python builders."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+
+[dependencies]
+johjoh-rom = { workspace = true }
+thiserror = { workspace = true }
+sha2 = { workspace = true }
+
+[dev-dependencies]
+johjoh-profiles = { workspace = true }
+hex = { workspace = true }

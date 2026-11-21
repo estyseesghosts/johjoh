@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- johjoh app icon: original artwork (a package with a forward arrow). -->
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#6fb3f2"/>
+      <stop offset="0.5" stop-color="#2f7fd8"/>
+      <stop offset="1" stop-color="#1b5fae"/>
+    </linearGradient>
+    <linearGradient id="gloss" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.65"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="box" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#fdfdfd"/>
+      <stop offset="1" stop-color="#dfe6ee"/>
+    </linearGradient>
+  </defs>
+  <rect x="12" y="12" width="232" height="232" rx="52" fill="url(#bg)"/>
+  <path d="M64 12h128a52 52 0 0 1 52 52v28c-40 14-76 20-116 20S52 106 12 92V64a52 52 0 0 1 52-52z" fill="url(#gloss)"/>
+  <g stroke="#164f91" stroke-width="6" stroke-linejoin="round">
+    <path d="M60 104l68-30 68 30v76l-68 30-68-30z" fill="url(#box)"/>
+    <path d="M60 104l68 30 68-30M128 134v76" fill="none"/>
+  </g>
+  <path d="M104 156h34v-16l30 26-30 26v-16h-34z" fill="#2f7fd8" stroke="#164f91" stroke-width="5" stroke-linejoin="round"/>
+</svg>

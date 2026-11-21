@@ -1,0 +1,18 @@
+#!/bin/sh
+# johjoh AppImage entry point.
+#   ./johjoh.AppImage              -> the desktop app
+#   ./johjoh.AppImage cli <args>   -> the command line tool
+#   a symlink named "johjoh"       -> the command line tool
+here="$(dirname "$(readlink -f "$0")")"
+if [ -d "$here/usr/lib" ]; then
+  LD_LIBRARY_PATH="$here/usr/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+  export LD_LIBRARY_PATH
+fi
+if [ "${1:-}" = "cli" ]; then
+  shift
+  exec "$here/usr/bin/johjoh" "$@"
+fi
+case "$(basename "${ARGV0:-$0}")" in
+  johjoh) exec "$here/usr/bin/johjoh" "$@" ;;
+esac
+exec "$here/usr/bin/johjoh-gui" "$@"

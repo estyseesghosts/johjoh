@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=johjoh
+GenericName=3DS Package Builder
+Comment=Package your own HeartGold, SoulSilver and Platinum ROMs for kohjoh and sinjoh
+Exec=johjoh-gui
+Icon=johjoh
+Terminal=false
+Categories=Utility;

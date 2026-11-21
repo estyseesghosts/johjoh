@@ -1,0 +1,23 @@
+[package]
+name = "johjoh-core"
+description = "Orchestration shared by the johjoh CLI and GUI: verify, plan, stage, inspect, commit."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+
+[dependencies]
+johjoh-profiles = { workspace = true }
+johjoh-rom = { workspace = true }
+johjoh-pak = { workspace = true }
+johjoh-art = { workspace = true }
+johjoh-ctr = { workspace = true }
+thiserror = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+hex = { workspace = true }
+
+[features]
+embedded-bundle = ["johjoh-profiles/embedded"]

@@ -1,0 +1,24 @@
+[package]
+name = "johjoh-cli"
+description = "johjoh command line: headless, no GUI dependencies."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "johjoh"
+path = "src/main.rs"
+
+[dependencies]
+johjoh-core = { workspace = true }
+johjoh-profiles = { workspace = true }
+johjoh-art = { workspace = true }
+clap = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+
+[features]
+# Release builds: one self-contained executable with the bundle inside.
+embedded-bundle = ["johjoh-core/embedded-bundle"]

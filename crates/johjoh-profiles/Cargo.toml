@@ -1,0 +1,24 @@
+[package]
+name = "johjoh-profiles"
+description = "The three supported editions, their immovable runtime contracts, and the bundle manifest."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+
+[dependencies]
+serde = { workspace = true }
+toml = { workspace = true }
+thiserror = { workspace = true }
+sha2 = { workspace = true }
+hex = { workspace = true }
+
+[features]
+# Compile the staged bundle (tools, forwarders, apps, art) into the binary.
+embedded = []
+
+[build-dependencies]
+toml = { workspace = true }
+sha2 = { workspace = true }
+hex = { workspace = true }

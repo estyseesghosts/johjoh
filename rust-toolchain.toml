@@ -1,0 +1,6 @@
+[toolchain]
+# Matches Silvestris/Lotus. Windows builds use the GNU host and need a
+# MinGW-w64 gcc/windres ahead of devkitPro's msys2 on PATH (see README).
+channel = "1.98.1"
+profile = "minimal"
+components = ["rustfmt", "clippy"]
