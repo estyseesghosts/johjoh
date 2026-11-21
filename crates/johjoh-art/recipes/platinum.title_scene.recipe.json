@@ -1,0 +1,212 @@
+{
+  "recipe_version": 1,
+  "frame": 100,
+  "top": {
+    "palettes": [
+      {
+        "member": 7,
+        "dst": 0,
+        "src": 0,
+        "count": 256
+      }
+    ],
+    "backdrop": 0,
+    "ext_palettes": [
+      {
+        "slot": 2,
+        "member": 11
+      }
+    ],
+    "bgs": [
+      {
+        "bg": 1,
+        "chars": 23,
+        "screen": 25,
+        "color256": false,
+        "priority": 1,
+        "ext_slot": 0,
+        "size": [
+          256,
+          256
+        ],
+        "hofs": 0,
+        "vofs": 0
+      },
+      {
+        "bg": 2,
+        "chars": 12,
+        "screen": 22,
+        "color256": true,
+        "priority": 0,
+        "ext_slot": 2,
+        "size": [
+          512,
+          256
+        ],
+        "hofs": 0,
+        "vofs": 0
+      },
+      {
+        "bg": 3,
+        "chars": 23,
+        "screen": 24,
+        "color256": false,
+        "priority": 3,
+        "ext_slot": 0,
+        "size": [
+          256,
+          256
+        ],
+        "hofs": 0,
+        "vofs": 0
+      }
+    ],
+    "blend": {
+      "mode": 1,
+      "target1": 2,
+      "target2": 8,
+      "eva": 10,
+      "evb": 10,
+      "evy": 0
+    },
+    "glow": null
+  },
+  "bottom": {
+    "palettes": [
+      {
+        "member": 6,
+        "dst": 0,
+        "src": 0,
+        "count": 256
+      },
+      {
+        "member": 4,
+        "dst": 16,
+        "src": 0,
+        "count": 48
+      }
+    ],
+    "backdrop": 0,
+    "ext_palettes": [],
+    "bgs": [
+      {
+        "bg": 1,
+        "chars": 5,
+        "screen": 3,
+        "color256": false,
+        "priority": 0,
+        "ext_slot": 0,
+        "size": [
+          256,
+          256
+        ],
+        "hofs": 0,
+        "vofs": 0
+      },
+      {
+        "bg": 3,
+        "chars": 26,
+        "screen": 27,
+        "color256": false,
+        "priority": 3,
+        "ext_slot": 0,
+        "size": [
+          256,
+          256
+        ],
+        "hofs": 0,
+        "vofs": 0
+      }
+    ],
+    "blend": {
+      "mode": 0,
+      "target1": 0,
+      "target2": 0,
+      "eva": 0,
+      "evb": 0,
+      "evy": 0
+    },
+    "glow": null
+  },
+  "layer3d_priority": 1,
+  "models": [
+    {
+      "bmd": 1,
+      "bca": 2,
+      "bta": 0,
+      "btp": null,
+      "bma": null
+    }
+  ],
+  "model_trans": [
+    0,
+    0,
+    0
+  ],
+  "hover": {
+    "step_deg": 2,
+    "factor": 0.3
+  },
+  "camera": {
+    "eye": [
+      -64,
+      192,
+      484
+    ],
+    "target": [
+      0,
+      100,
+      -18
+    ],
+    "fov_idx": 2911,
+    "aspect": 1.33333333,
+    "near": 0,
+    "far": 300
+  },
+  "lights": [
+    [
+      509,
+      -732,
+      -3997,
+      32767
+    ],
+    [
+      2267,
+      -1953,
+      -2797,
+      32767
+    ],
+    [
+      0,
+      0,
+      0,
+      0
+    ],
+    [
+      0,
+      0,
+      0,
+      0
+    ]
+  ],
+  "banner": {
+    "top_y": 21,
+    "back_bgs": [
+      1,
+      3
+    ],
+    "front_bgs": [
+      2
+    ],
+    "src3d": [
+      0,
+      0,
+      256,
+      192
+    ],
+    "dst3d": [
+      56,
+      -62
+    ]
+  }
+}

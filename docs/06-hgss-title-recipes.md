@@ -1,5 +1,7 @@
 # HeartGold and SoulSilver: static title composition recipes
 
+> **Status (2026-11-21):** implemented. See `docs/18-title-scene-evidence.md` for the renderer, the per-game SceneEvidence and what remains unverified.
+
 ## Sources and evidence level
 
 The HGSS title graphics are identified at NitroFS `/a/0/4/6` (the named counterpart of `/demo/title/titledemo.narc`). The DS Pokémon Hacking **HGSS Sprite Locations** table explicitly lists relevant numbered archive members for the US ROMs, and has an important note about a dynamically blended HeartGold palette. See https://ds-pokemon-hacking.github.io/docs/generation-iv/resources/sprite_locations/hgss-sprite_locations/#title-screen-graphics . **This is a resource map, not a complete title-scene rendering algorithm**. Inspect the actual archive and decompiled title state machine before finalizing projections, animation poses, palette phase or layer order.

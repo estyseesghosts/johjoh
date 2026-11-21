@@ -1,5 +1,7 @@
 # Platinum: static title composition with ROM-derived Giratina
 
+> **Status (2026-11-21):** implemented. See `docs/18-title-scene-evidence.md` for the renderer, the per-game SceneEvidence and what remains unverified.
+
 ## Verified title resource path and model relationship
 
 The Platinum title data is the named NitroFS file `demo/title/titledemo.narc`, contrasted with HGSS's `/a/0/4/6`. The DS Pokémon Hacking Platinum resource guide and Project Pokémon Platinum internal file list identify this path. The `pret/pokeplatinum` 3D rendering guide explicitly demonstrates loading the **title-screen Giratina model** using `NARC_INDEX_DEMO__TITLE__TITLEDEMO`:

@@ -74,5 +74,5 @@ its forwarder ELF or a pinned devkitARM image.
 ## Not yet verified
 
 - Installing and launching these CIAs on hardware.
-- Original-art CIAs. The title-scene renderer (M3) is not written yet.
+- Original-art CIAs on hardware. The title-scene renderer works (`docs/18`), but its output has not been compared against reference captures or viewed on a HOME Menu.
 - Platinum Rev 0 PAK parity.

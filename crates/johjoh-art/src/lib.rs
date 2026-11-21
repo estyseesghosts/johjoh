@@ -2,8 +2,14 @@
 //!
 //! Nothing here embeds or ships Nintendo assets; decoders take ROM bytes.
 
+pub mod bg;
+pub mod compose;
+pub mod draw;
+pub mod g3d;
 pub mod image;
 pub mod nds_banner;
+pub mod nitro;
+pub mod recipe;
 pub mod scene;
 
 pub use image::Rgba8Image;
@@ -20,4 +26,6 @@ pub enum ArtError {
     Io(#[from] std::io::Error),
     #[error("{0}")]
     TitleScene(String),
+    #[error("a title-archive resource could not be decoded: {0}")]
+    Decode(String),
 }

@@ -114,6 +114,10 @@ oracles.
 - Windows is the validated platform. The code has seams for other platforms,
   but macOS is not planned. A Linux AppImage script exists
   (`tools/package-appimage.sh`) and is not part of this release.
+- Original art renders the game's own title scene from your ROM: the logo
+  plus Ho-Oh, Lugia or Giratina, drawn by johjoh's CPU renderer
+  (`johjoh render-title ROM --out DIR` shows every layer). It has not yet been
+  compared against reference captures; see `docs/18`.
 - Animated 3D banners are a separate roadmap item (`docs/14`). The CIA banner
   is static.
 - Not yet hardware-verified for every game from the HOME Menu; see
@@ -121,7 +125,7 @@ oracles.
 
 ## Docs
 
-Design notes live in `docs/` (`01`–`17`): architecture, ROM validation and
+Design notes live in `docs/` (`01`–`18`): architecture, ROM validation and
 PAK format, icons and SMDH, title-screen composition, CIA building, CLI
 contract, GUI, licensing, test matrix and roadmap.
 

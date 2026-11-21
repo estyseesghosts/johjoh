@@ -42,6 +42,9 @@ Each issue includes touched areas, tasks, tests and an exit criterion. Owners/pr
 
 ## Milestone M3 — **mandatory full title scenes** (P0, release blocker)
 
+> **Status (2026-11-21):** implemented in `crates/johjoh-art` (issue #1). See `docs/18-title-scene-evidence.md` for the renderer, the per-game SceneEvidence and what remains unverified.
+Still open: reference-capture comparison (GP-035 metrics), Platinum Rev 0 parity and HOME Menu checks.
+
 ### GP-030 — NARC/Nitro 2D graphics decoders
 **Files:** `crates/gamepack-art/src/{narc,ncgr,nclr,nscr,ncer,nanr,compression}.rs`.
 **Tasks:** inspect actual title NARC members, implement required tile map/palette/cell animation plus compression/wrappers as needed; synthetic fixtures. **Acceptance:** true title logo + halos at correct native positions for both HG/SS and Platinum; source member audits recorded.

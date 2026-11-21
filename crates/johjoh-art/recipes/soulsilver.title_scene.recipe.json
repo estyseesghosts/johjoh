@@ -1,0 +1,183 @@
+{
+  "recipe_version": 1,
+  "frame": 100,
+  "top": {
+    "palettes": [
+      {
+        "member": 2,
+        "dst": 0,
+        "src": 0,
+        "count": 256
+      }
+    ],
+    "backdrop": 0,
+    "ext_palettes": [],
+    "bgs": [
+      {
+        "bg": 1,
+        "chars": 15,
+        "screen": 17,
+        "color256": false,
+        "priority": 0,
+        "ext_slot": 0,
+        "size": [
+          256,
+          256
+        ],
+        "hofs": 0,
+        "vofs": 0
+      },
+      {
+        "bg": 2,
+        "chars": 1,
+        "screen": 0,
+        "color256": true,
+        "priority": 0,
+        "ext_slot": 0,
+        "size": [
+          256,
+          256
+        ],
+        "hofs": 0,
+        "vofs": 15
+      },
+      {
+        "bg": 3,
+        "chars": 36,
+        "screen": 37,
+        "color256": true,
+        "priority": 3,
+        "ext_slot": 0,
+        "size": [
+          256,
+          256
+        ],
+        "hofs": 0,
+        "vofs": 0
+      }
+    ],
+    "blend": {
+      "mode": 1,
+      "target1": 4,
+      "target2": 57,
+      "eva": 31,
+      "evb": 0,
+      "evy": 0
+    },
+    "glow": {
+      "rows_mask": 65280,
+      "duration": 160,
+      "target": [
+        12,
+        12,
+        12
+      ],
+      "in_max": 60,
+      "pause": 20
+    }
+  },
+  "bottom": {
+    "palettes": [
+      {
+        "member": 14,
+        "dst": 0,
+        "src": 0,
+        "count": 256
+      }
+    ],
+    "backdrop": 0,
+    "ext_palettes": [],
+    "bgs": [],
+    "blend": {
+      "mode": 0,
+      "target1": 0,
+      "target2": 0,
+      "eva": 0,
+      "evb": 0,
+      "evy": 0
+    },
+    "glow": null
+  },
+  "layer3d_priority": 1,
+  "models": [
+    {
+      "bmd": 20,
+      "bca": 21,
+      "bta": 22,
+      "btp": 23,
+      "bma": 24
+    },
+    {
+      "bmd": 41,
+      "bca": 42,
+      "bta": null,
+      "btp": 43,
+      "bma": null
+    }
+  ],
+  "model_trans": [
+    30,
+    95,
+    0
+  ],
+  "hover": null,
+  "camera": {
+    "eye": [
+      420,
+      87,
+      331
+    ],
+    "target": [
+      -2,
+      124,
+      -38
+    ],
+    "fov_idx": 2912,
+    "aspect": 1.33333333,
+    "near": 0,
+    "far": 0.5
+  },
+  "lights": [
+    [
+      0,
+      4096,
+      0,
+      32767
+    ],
+    [
+      0,
+      1953,
+      0,
+      32767
+    ],
+    [
+      0,
+      0,
+      0,
+      0
+    ],
+    [
+      0,
+      0,
+      0,
+      0
+    ]
+  ],
+  "banner": {
+    "top_y": 17,
+    "back_bgs": [],
+    "front_bgs": [
+      2
+    ],
+    "src3d": [
+      0,
+      56,
+      256,
+      128
+    ],
+    "dst3d": [
+      0,
+      0
+    ]
+  }
+}

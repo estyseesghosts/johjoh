@@ -10,16 +10,18 @@ mod worker;
 use std::path::{Path, PathBuf};
 
 use gpui::{
-    div, prelude::*, px, size, App, Bounds, Context, ExternalPaths, FocusHandle, FontWeight, PathPromptOptions,
-    SharedString, Window,
+    div, prelude::*, px, size, App, Bounds, Context, ExternalPaths, FocusHandle, FontWeight,
+    PathPromptOptions, SharedString, Window,
 };
 use johjoh_core::build::BuildReport;
 use johjoh_core::inspect::Inspection;
-use johjoh_core::{ArtMode, BuildRequest, Cancel, ErrorKind, Event, Game, Layout, PackageKind, Stage};
+use johjoh_core::{
+    ArtMode, BuildRequest, Cancel, ErrorKind, Event, Game, Layout, PackageKind, Stage,
+};
 use silvestris::chrome::{fixed_window_options, open_window, WindowFrame};
 use silvestris::controls::{
-    notice, Button, ButtonStyle, CheckState, Checkbox, ControlSize, Disclosure, ProgressIndicator, RadioGroup,
-    RadioOption,
+    notice, Button, ButtonStyle, CheckState, Checkbox, ControlSize, Disclosure, ProgressIndicator,
+    RadioGroup, RadioOption,
 };
 use silvestris::convert::hsla;
 use silvestris::{ActiveTheme, ThemeId, ThemePreference};
@@ -77,9 +79,7 @@ impl Johjoh {
             focus,
             roms: Vec::new(),
             next_id: 0,
-            // Original art needs the ROM title-scene renderer (M3), which is
-            // not written yet; the option is shown but disabled until then.
-            art: ArtMode::Programmer,
+            art: ArtMode::Original,
             kind: PackageKind::Full,
             generic_games: Vec::new(),
             destination: None,
@@ -117,14 +117,21 @@ impl Johjoh {
                 },
                 move |view: &mut Johjoh, msg, _| view.rom_message(id, msg),
             );
-            self.roms.push(RomRow { id, path, state: RomState::Checking(None), cancel });
+            self.roms.push(RomRow {
+                id,
+                path,
+                state: RomState::Checking(None),
+                cancel,
+            });
         }
         self.outcome = None;
         cx.notify();
     }
 
     fn rom_message(&mut self, id: u64, msg: Msg<Result<Inspection, johjoh_core::Error>>) {
-        let Some(pos) = self.roms.iter().position(|r| r.id == id) else { return };
+        let Some(pos) = self.roms.iter().position(|r| r.id == id) else {
+            return;
+        };
         match msg {
             Msg::Progress(e) => {
                 self.roms[pos].state = RomState::Checking(fraction(&e));
@@ -134,10 +141,14 @@ impl Johjoh {
                 // older row rather than building the game twice.
                 let game = info.game;
                 self.roms[pos].state = RomState::Verified(Box::new(info));
-                self.roms.retain(|r| r.id == id || !matches!(&r.state, RomState::Verified(i) if i.game == game));
+                self.roms.retain(|r| {
+                    r.id == id || !matches!(&r.state, RomState::Verified(i) if i.game == game)
+                });
             }
             Msg::Done(Err(e)) => self.roms[pos].state = RomState::Failed(e.message),
-            Msg::Lost => self.roms[pos].state = RomState::Failed("the ROM check stopped unexpectedly".into()),
+            Msg::Lost => {
+                self.roms[pos].state = RomState::Failed("the ROM check stopped unexpectedly".into())
+            }
         }
     }
 
@@ -203,10 +214,18 @@ impl Johjoh {
         if self.busy() {
             return Some("A build is running.");
         }
-        if self.roms.iter().any(|r| matches!(r.state, RomState::Checking(_))) {
+        if self
+            .roms
+            .iter()
+            .any(|r| matches!(r.state, RomState::Checking(_)))
+        {
             return Some("Waiting for the ROM check to finish.");
         }
-        if self.roms.iter().any(|r| matches!(r.state, RomState::Failed(_))) {
+        if self
+            .roms
+            .iter()
+            .any(|r| matches!(r.state, RomState::Failed(_)))
+        {
             return Some("Remove the ROM that failed its check.");
         }
         if self.generic_only() {
@@ -226,11 +245,21 @@ impl Johjoh {
         if self.blocker().is_some() {
             return;
         }
-        let Some(destination) = self.destination.clone() else { return };
+        let Some(destination) = self.destination.clone() else {
+            return;
+        };
         // The request is immutable once the job starts (docs/10).
         let req = BuildRequest {
-            roms: if self.generic_only() { Vec::new() } else { self.verified().map(|(r, _)| r.path.clone()).collect() },
-            games_without_rom: if self.generic_only() { self.generic_games.clone() } else { Vec::new() },
+            roms: if self.generic_only() {
+                Vec::new()
+            } else {
+                self.verified().map(|(r, _)| r.path.clone()).collect()
+            },
+            games_without_rom: if self.generic_only() {
+                self.generic_games.clone()
+            } else {
+                Vec::new()
+            },
             art: self.art,
             kind: self.kind,
             layout: Layout::SdRoot,
@@ -238,7 +267,10 @@ impl Johjoh {
             overwrite_generated: self.overwrite,
             title_image: None,
             port_release: if self.latest_release {
-                johjoh_core::ReleasePolicy::Latest { refresh: false, offline: false }
+                johjoh_core::ReleasePolicy::Latest {
+                    refresh: false,
+                    offline: false,
+                }
             } else {
                 johjoh_core::ReleasePolicy::Bundled
             },
@@ -251,13 +283,20 @@ impl Johjoh {
             move |events, cancel| johjoh_core::build::build(&req, events, cancel),
             |view: &mut Johjoh, msg, _| view.build_message(msg),
         );
-        self.running = Some(Running { cancel, latest: None, cancelling: false });
+        self.running = Some(Running {
+            cancel,
+            latest: None,
+            cancelling: false,
+        });
         self.outcome = None;
         self.show_details = false;
         cx.notify();
     }
 
-    fn build_message(&mut self, msg: Msg<Result<(johjoh_core::build::Plan, Option<BuildReport>), johjoh_core::Error>>) {
+    fn build_message(
+        &mut self,
+        msg: Msg<Result<(johjoh_core::build::Plan, Option<BuildReport>), johjoh_core::Error>>,
+    ) {
         match msg {
             Msg::Progress(e) => {
                 if let Some(r) = &mut self.running {
@@ -268,15 +307,22 @@ impl Johjoh {
                 self.running = None;
                 self.outcome = Some(match result {
                     Ok((_, Some(report))) => Outcome::Built(report),
-                    Ok((_, None)) => Outcome::Failed { kind: ErrorKind::Io, message: "nothing was built".into() },
-                    Err(e) => Outcome::Failed { kind: e.kind, message: e.message },
+                    Ok((_, None)) => Outcome::Failed {
+                        kind: ErrorKind::Io,
+                        message: "nothing was built".into(),
+                    },
+                    Err(e) => Outcome::Failed {
+                        kind: e.kind,
+                        message: e.message,
+                    },
                 });
             }
             Msg::Lost => {
                 self.running = None;
                 self.outcome = Some(Outcome::Failed {
                     kind: ErrorKind::Io,
-                    message: "the build stopped unexpectedly; no files were moved into place".into(),
+                    message: "the build stopped unexpectedly; no files were moved into place"
+                        .into(),
                 });
             }
         }
@@ -373,12 +419,18 @@ const KINDS: [PackageKind; 3] = [PackageKind::Full, PackageKind::Cia, PackageKin
 
 fn heading(text: &'static str, cx: &App) -> impl IntoElement {
     let t = cx.theme();
-    div().font_weight(FontWeight::SEMIBOLD).text_color(hsla(t.colors.text)).child(text)
+    div()
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(hsla(t.colors.text))
+        .child(text)
 }
 
 fn caption(text: impl Into<SharedString>, cx: &App) -> impl IntoElement {
     let t = cx.theme();
-    div().text_size(px(t.type_.size_small)).text_color(hsla(t.colors.text_secondary)).child(text.into())
+    div()
+        .text_size(px(t.type_.size_small))
+        .text_color(hsla(t.colors.text_secondary))
+        .child(text.into())
 }
 
 fn group(cx: &App) -> gpui::Div {
@@ -403,7 +455,10 @@ impl Johjoh {
             let id = row.id;
             let (title, status, ink) = match &row.state {
                 RomState::Checking(f) => (
-                    row.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
+                    row.path
+                        .file_name()
+                        .map(|n| n.to_string_lossy().into_owned())
+                        .unwrap_or_default(),
                     match f {
                         Some(f) => format!("Checking… {:.0}%", f * 100.0),
                         None => "Checking…".into(),
@@ -416,7 +471,10 @@ impl Johjoh {
                     theme.colors.success,
                 ),
                 RomState::Failed(m) => (
-                    row.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
+                    row.path
+                        .file_name()
+                        .map(|n| n.to_string_lossy().into_owned())
+                        .unwrap_or_default(),
                     m.clone(),
                     theme.colors.error,
                 ),
@@ -459,11 +517,17 @@ impl Johjoh {
             .border_dashed()
             .border_color(hsla(theme.colors.separator))
             .bg(hsla(theme.colors.content))
-            .drag_over::<ExternalPaths>(move |style, _, _, _| style.border_color(hsla(theme.colors.focus_ring)))
+            .drag_over::<ExternalPaths>(move |style, _, _, _| {
+                style.border_color(hsla(theme.colors.focus_ring))
+            })
             .on_drop(cx.listener(|view, paths: &ExternalPaths, _, cx| {
                 view.add_roms(paths.paths().to_vec(), cx);
             }))
-            .child(div().flex_1().child(caption("Drop .nds files here, or", cx)))
+            .child(
+                div()
+                    .flex_1()
+                    .child(caption("Drop .nds files here, or", cx)),
+            )
             .child(
                 Button::new("browse-roms", "Choose ROMs…")
                     .disabled(busy)
@@ -471,7 +535,10 @@ impl Johjoh {
             );
         group(cx)
             .child(heading("Game ROMs", cx))
-            .child(caption("HeartGold, SoulSilver or Platinum (USA). Your ROM is only read, never changed.", cx))
+            .child(caption(
+                "HeartGold, SoulSilver or Platinum (USA). Your ROM is only read, never changed.",
+                cx,
+            ))
             .when(!self.roms.is_empty(), |g| g.child(rows))
             .child(drop_zone)
     }
@@ -482,7 +549,7 @@ impl Johjoh {
             "art",
             "HOME Menu appearance",
             vec![
-                RadioOption::new("Original icon, titles and title-screen art from your ROM").disabled(true),
+                RadioOption::new("Original icon, titles and title-screen art from your ROM"),
                 RadioOption::new("Kohjoh / Sinjoh programmer art"),
             ],
         )
@@ -492,7 +559,11 @@ impl Johjoh {
         }))
         .on_select(cx.listener(move |view, i: &usize, _, cx| {
             if !view.busy() {
-                view.art = if *i == 0 { ArtMode::Original } else { ArtMode::Programmer };
+                view.art = if *i == 0 {
+                    ArtMode::Original
+                } else {
+                    ArtMode::Programmer
+                };
                 cx.notify();
             }
         }));
@@ -515,7 +586,10 @@ impl Johjoh {
 
         let mut generic = div().flex().flex_col().gap(px(4.));
         if self.generic_only() {
-            generic = generic.child(caption("No ROM needed for a programmer-art CIA. Make one for:", cx));
+            generic = generic.child(caption(
+                "No ROM needed for a programmer-art CIA. Make one for:",
+                cx,
+            ));
             for g in Game::ALL {
                 let on = self.generic_games.contains(&g);
                 generic = generic.child(
@@ -537,7 +611,7 @@ impl Johjoh {
             .child(heading("HOME Menu appearance", cx))
             .child(art)
             .child(caption(
-                "Original art needs johjoh's title-scene renderer, which isn't finished yet.",
+                "Original art is rendered from your ROM: the game's own title screen, with its logo and legendary.",
                 cx,
             ))
             .child(div().h(px(6.)))
@@ -601,7 +675,11 @@ impl Johjoh {
         Some(match outcome {
             Outcome::Built(report) => {
                 let dest = report.destination.clone();
-                let mut list = div().flex().flex_col().text_size(px(theme.type_.size_small)).font_family(theme.type_.mono);
+                let mut list = div()
+                    .flex()
+                    .flex_col()
+                    .text_size(px(theme.type_.size_small))
+                    .font_family(theme.type_.mono);
                 for o in &report.outputs {
                     list = list.child(o.path.clone());
                 }
@@ -624,7 +702,11 @@ impl Johjoh {
             Outcome::Failed { kind, message } => {
                 let kind = *kind;
                 let message = message.clone();
-                let headline = if kind == ErrorKind::Cancelled { "Build cancelled" } else { "The build failed" };
+                let headline = if kind == ErrorKind::Cancelled {
+                    "Build cancelled"
+                } else {
+                    "The build failed"
+                };
                 div()
                     .flex()
                     .flex_col()
@@ -680,7 +762,13 @@ impl Johjoh {
                     }
                 };
                 let f = r.latest.as_ref().and_then(fraction);
-                (text.into(), Some(ProgressIndicator::new("build-progress", "Build progress", f).into_any_element()))
+                (
+                    text.into(),
+                    Some(
+                        ProgressIndicator::new("build-progress", "Build progress", f)
+                            .into_any_element(),
+                    ),
+                )
             }
             None => (self.blocker().unwrap_or("Ready.").into(), None),
         };
@@ -714,7 +802,10 @@ impl Johjoh {
                 .disabled(self.blocker().is_some())
                 .on_click(cx.listener(|view, _, _, cx| view.start_build(cx)))
         };
-        div().flex().justify_end().child(action.style(ButtonStyle::Push).min_width(120.))
+        div()
+            .flex()
+            .justify_end()
+            .child(action.style(ButtonStyle::Push).min_width(120.))
     }
 }
 
@@ -736,21 +827,24 @@ impl Render for Johjoh {
             .text_size(px(theme.type_.size_regular))
             .text_color(hsla(theme.colors.text))
             .child(
-                WindowFrame::new("johjoh").fixed_size().bottom_bar(bottom).child(
-                    div()
-                        .id("content")
-                        .size_full()
-                        .overflow_y_scroll()
-                        .flex()
-                        .flex_col()
-                        .gap(px(12.))
-                        .p(px(16.))
-                        .child(roms)
-                        .child(options)
-                        .child(destination)
-                        .child(action)
-                        .children(outcome),
-                ),
+                WindowFrame::new("johjoh")
+                    .fixed_size()
+                    .bottom_bar(bottom)
+                    .child(
+                        div()
+                            .id("content")
+                            .size_full()
+                            .overflow_y_scroll()
+                            .flex()
+                            .flex_col()
+                            .gap(px(12.))
+                            .p(px(16.))
+                            .child(roms)
+                            .child(options)
+                            .child(destination)
+                            .child(action)
+                            .children(outcome),
+                    ),
             )
     }
 }
@@ -776,7 +870,9 @@ fn main() {
         let bounds = Bounds::centered(None, size(px(600.), px(760.)), cx);
         // Fixed size: no resize edges, zoom disabled.
         let options = fixed_window_options("johjoh", bounds, cx);
-        if let Err(error) = open_window(options, cx, |window, cx| cx.new(|cx| Johjoh::new(window, cx))) {
+        if let Err(error) = open_window(options, cx, |window, cx| {
+            cx.new(|cx| Johjoh::new(window, cx))
+        }) {
             eprintln!("cannot open the window: {error:#}");
             cx.quit();
             return;

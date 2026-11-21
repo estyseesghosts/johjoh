@@ -7,12 +7,18 @@ use std::process::ExitCode;
 
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use johjoh_core::build::{BuildReport, Plan};
-use johjoh_core::{ArtMode, BuildRequest, Cancel, Error, ErrorKind, Event, Game, Layout, PackageKind, Stage};
+use johjoh_core::{
+    ArtMode, BuildRequest, Cancel, Error, ErrorKind, Event, Game, Layout, PackageKind, Stage,
+};
 
 const SCHEMA: u32 = 1;
 
 #[derive(Parser)]
-#[command(name = "johjoh", version, about = "Package your own HeartGold, SoulSilver or Platinum dump for Kohjoh/Sinjoh: game data, .3dsx and HOME Menu forwarder CIA.")]
+#[command(
+    name = "johjoh",
+    version,
+    about = "Package your own HeartGold, SoulSilver or Platinum dump for Kohjoh/Sinjoh: game data, .3dsx and HOME Menu forwarder CIA."
+)]
 struct Cli {
     /// Machine-readable JSON lines on stdout (errors as JSON on stderr).
     #[arg(long, global = true)]
@@ -83,7 +89,10 @@ enum PortReleaseArg {
 impl ReleaseArgs {
     fn policy(&self) -> Result<johjoh_core::ReleasePolicy, Error> {
         match self.port_release {
-            PortReleaseArg::Latest => Ok(johjoh_core::ReleasePolicy::Latest { refresh: self.refresh_releases, offline: self.offline }),
+            PortReleaseArg::Latest => Ok(johjoh_core::ReleasePolicy::Latest {
+                refresh: self.refresh_releases,
+                offline: self.offline,
+            }),
             PortReleaseArg::Bundled if self.refresh_releases || self.offline => Err(Error::new(
                 ErrorKind::InvalidArguments,
                 "--refresh-releases and --offline only apply with --port-release latest",
@@ -95,10 +104,18 @@ impl ReleaseArgs {
     fn overrides(&self) -> Result<std::collections::BTreeMap<Game, PathBuf>, Error> {
         let mut m = std::collections::BTreeMap::new();
         for a in &self.app_3dsx {
-            let (g, p) = a.split_once('=').ok_or_else(|| Error::new(ErrorKind::InvalidArguments, format!("--app-3dsx expects GAME=PATH, got {a:?}")))?;
+            let (g, p) = a.split_once('=').ok_or_else(|| {
+                Error::new(
+                    ErrorKind::InvalidArguments,
+                    format!("--app-3dsx expects GAME=PATH, got {a:?}"),
+                )
+            })?;
             let game = parse_game(g)?;
             if m.insert(game, PathBuf::from(p)).is_some() {
-                return Err(Error::new(ErrorKind::InvalidArguments, format!("--app-3dsx given twice for {g}")));
+                return Err(Error::new(
+                    ErrorKind::InvalidArguments,
+                    format!("--app-3dsx given twice for {g}"),
+                ));
             }
         }
         Ok(m)
@@ -106,7 +123,12 @@ impl ReleaseArgs {
 }
 
 fn parse_game(g: &str) -> Result<Game, Error> {
-    Game::from_key(g).ok_or_else(|| Error::new(ErrorKind::InvalidArguments, format!("unknown game {g:?}: use heartgold, soulsilver or platinum")))
+    Game::from_key(g).ok_or_else(|| {
+        Error::new(
+            ErrorKind::InvalidArguments,
+            format!("unknown game {g:?}: use heartgold, soulsilver or platinum"),
+        )
+    })
 }
 
 #[derive(Subcommand)]
@@ -157,7 +179,12 @@ enum Cmd {
         #[arg(long, value_enum, default_value = "full")]
         kind: KindArg,
         /// Output folder laid out like an SD card.
-        #[arg(long, value_name = "DIR", conflicts_with = "sd_root", required_unless_present = "sd_root")]
+        #[arg(
+            long,
+            value_name = "DIR",
+            conflicts_with = "sd_root",
+            required_unless_present = "sd_root"
+        )]
         out: Option<PathBuf>,
         /// A mounted SD card's root (e.g. E:\).
         #[arg(long, value_name = "DIR")]
@@ -182,9 +209,15 @@ enum Cmd {
     },
     /// Re-check a package against its johjoh-build.json (read-only).
     Verify { dir: PathBuf },
-    /// Diagnostics: inventory the title-screen archive (no images are written).
+    /// Diagnostics: inventory the title-screen archive, and with --out render
+    /// the original title scene (both screens, the 3D layer, every BG layer
+    /// and the 256x128 banner) as PNGs. The images are derived from your ROM:
+    /// keep them private.
     RenderTitle {
         rom: PathBuf,
+        /// Write the renders into this directory (created if missing).
+        #[arg(long)]
+        out: Option<PathBuf>,
     },
     /// Show the bundled tools and forwarder releases, verifying their hashes.
     Bundle,
@@ -210,7 +243,10 @@ impl Out {
         if self.quiet {
             return;
         }
-        let game = e.game.map(|g| format!("[{}] ", g.key())).unwrap_or_default();
+        let game = e
+            .game
+            .map(|g| format!("[{}] ", g.key()))
+            .unwrap_or_default();
         if !e.note.is_empty() {
             eprintln!("{game}{}", e.note);
         }
@@ -261,7 +297,11 @@ fn print_plan(out: &Out, plan: &Plan, dry_run: bool) {
     }
     println!("Destination: {}", plan.destination.display());
     for o in &plan.outputs {
-        let flag = if o.exists { "  (exists; would be replaced)" } else { "" };
+        let flag = if o.exists {
+            "  (exists; would be replaced)"
+        } else {
+            ""
+        };
         println!("  {}{flag}", o.path);
     }
     println!("About {} MiB.", plan.estimated_bytes() >> 20);
@@ -294,12 +334,25 @@ fn run(cli: Cli, out: &mut Out) -> Result<(), Error> {
             let v = johjoh_core::inspect::verify(&rom, &mut |e: Event| out.event(e), &cancel)?;
             let i = johjoh_core::inspect::describe(&v)?;
             if out.json {
-                out.line(serde_json::json!({ "schema": SCHEMA, "type": "inspection", "inspection": i }));
+                out.line(
+                    serde_json::json!({ "schema": SCHEMA, "type": "inspection", "inspection": i }),
+                );
             } else {
                 println!("{} (verified)", i.rom);
                 println!("  SHA-1        {}", i.sha1);
-                println!("  header       {} {} maker {}", i.header_title, i.game_code.as_deref().unwrap_or("?"), i.maker_code);
-                println!("  game data    {} files ({} overlays), {} MiB -> build ID {}", i.pak_files, i.pak_overlays, i.pak_bytes >> 20, i.pak_build_id);
+                println!(
+                    "  header       {} {} maker {}",
+                    i.header_title,
+                    i.game_code.as_deref().unwrap_or("?"),
+                    i.maker_code
+                );
+                println!(
+                    "  game data    {} files ({} overlays), {} MiB -> build ID {}",
+                    i.pak_files,
+                    i.pak_overlays,
+                    i.pak_bytes >> 20,
+                    i.pak_build_id
+                );
                 match (&i.banner_version, &i.banner_error) {
                     (Some(v), _) => {
                         println!("  banner       version {v}");
@@ -317,7 +370,12 @@ fn run(cli: Cli, out: &mut Out) -> Result<(), Error> {
             }
             Ok(())
         }
-        Cmd::Plan { roms, kind: k, art: a, out: dest } => {
+        Cmd::Plan {
+            roms,
+            kind: k,
+            art: a,
+            out: dest,
+        } => {
             let req = BuildRequest {
                 roms,
                 games_without_rom: vec![],
@@ -335,7 +393,14 @@ fn run(cli: Cli, out: &mut Out) -> Result<(), Error> {
             print_plan(out, &plan, true);
             Ok(())
         }
-        Cmd::Build { roms, kind: k, out: dest, sd_root, common, release } => {
+        Cmd::Build {
+            roms,
+            kind: k,
+            out: dest,
+            sd_root,
+            common,
+            release,
+        } => {
             let req = BuildRequest {
                 roms,
                 games_without_rom: vec![],
@@ -349,18 +414,27 @@ fn run(cli: Cli, out: &mut Out) -> Result<(), Error> {
                 app_3dsx_overrides: release.overrides()?,
                 dry_run: common.dry_run,
             };
-            let (plan, report) = johjoh_core::build::build(&req, &mut |e: Event| out.event(e), &cancel)?;
+            let (plan, report) =
+                johjoh_core::build::build(&req, &mut |e: Event| out.event(e), &cancel)?;
             match report {
                 Some(r) => print_report(out, &r),
                 None => print_plan(out, &plan, true),
             }
             Ok(())
         }
-        Cmd::Forwarder { rom, game, out: dest, common } => {
+        Cmd::Forwarder {
+            rom,
+            game,
+            out: dest,
+            common,
+        } => {
             let mut games = Vec::new();
             for g in &game {
                 games.push(Game::from_key(g).ok_or_else(|| {
-                    Error::new(ErrorKind::InvalidArguments, format!("unknown game {g:?}: use heartgold, soulsilver or platinum"))
+                    Error::new(
+                        ErrorKind::InvalidArguments,
+                        format!("unknown game {g:?}: use heartgold, soulsilver or platinum"),
+                    )
                 })?);
             }
             let req = BuildRequest {
@@ -376,7 +450,8 @@ fn run(cli: Cli, out: &mut Out) -> Result<(), Error> {
                 app_3dsx_overrides: Default::default(),
                 dry_run: common.dry_run,
             };
-            let (plan, report) = johjoh_core::build::build(&req, &mut |e: Event| out.event(e), &cancel)?;
+            let (plan, report) =
+                johjoh_core::build::build(&req, &mut |e: Event| out.event(e), &cancel)?;
             match report {
                 Some(r) => print_report(out, &r),
                 None => print_plan(out, &plan, true),
@@ -388,18 +463,28 @@ fn run(cli: Cli, out: &mut Out) -> Result<(), Error> {
             let checks = johjoh_core::verify::verify_package(&dir)?;
             let failed = checks.iter().filter(|c| !c.ok).count();
             if out.json {
-                out.line(serde_json::json!({ "schema": SCHEMA, "type": "verify", "checks": checks }));
+                out.line(
+                    serde_json::json!({ "schema": SCHEMA, "type": "verify", "checks": checks }),
+                );
             } else {
                 for c in &checks {
-                    println!("  {} {}  {}", if c.ok { "ok  " } else { "FAIL" }, c.path, c.detail);
+                    println!(
+                        "  {} {}  {}",
+                        if c.ok { "ok  " } else { "FAIL" },
+                        c.path,
+                        c.detail
+                    );
                 }
             }
             if failed > 0 {
-                return Err(Error::new(ErrorKind::Verification, format!("{failed} of {} checks failed", checks.len())));
+                return Err(Error::new(
+                    ErrorKind::Verification,
+                    format!("{failed} of {} checks failed", checks.len()),
+                ));
             }
             Ok(())
         }
-        Cmd::RenderTitle { rom } => {
+        Cmd::RenderTitle { rom, out: out_dir } => {
             let v = johjoh_core::inspect::verify(&rom, &mut |e: Event| out.event(e), &cancel)?;
             let members = johjoh_art::scene::inventory(&v)?;
             if out.json {
@@ -409,12 +494,67 @@ fn run(cli: Cli, out: &mut Out) -> Result<(), Error> {
                     .collect();
                 out.line(serde_json::json!({ "schema": SCHEMA, "type": "title-inventory", "archive": johjoh_art::scene::title_narc_path(v.game), "members": m }));
             } else {
-                println!("{} title archive {} ({} members):", v.game, johjoh_art::scene::title_narc_path(v.game), members.len());
+                println!(
+                    "{} title archive {} ({} members):",
+                    v.game,
+                    johjoh_art::scene::title_narc_path(v.game),
+                    members.len()
+                );
                 for m in &members {
-                    let t = m.magic.clone().or(m.compressed.map(|c| format!("LZ{c:02X}"))).unwrap_or_else(|| "?".into());
+                    let t = m
+                        .magic
+                        .clone()
+                        .or(m.compressed.map(|c| format!("LZ{c:02X}")))
+                        .unwrap_or_else(|| "?".into());
                     println!("  {:>3}  {:<6} {:>8} bytes", m.index, t, m.size);
                 }
-                println!("\nTitle-scene rendering is not implemented yet; no images were written.");
+            }
+            let Some(dir) = out_dir else {
+                if !out.json {
+                    println!(
+                        "\nPass --out DIR to render the title scene ({}).",
+                        johjoh_art::scene::legendary(v.game)
+                    );
+                }
+                return Ok(());
+            };
+            std::fs::create_dir_all(&dir).map_err(|e| {
+                Error::new(
+                    ErrorKind::Io,
+                    format!("cannot create {}: {e}", dir.display()),
+                )
+            })?;
+            let r = johjoh_art::scene::render_full(&v)?;
+            let key = v.game.key();
+            let mut written = Vec::new();
+            let mut save = |name: &str, img: &johjoh_art::Rgba8Image| -> Result<(), Error> {
+                let p = dir.join(format!("{key}-{name}.png"));
+                img.save_png(&p)?;
+                written.push(p);
+                Ok(())
+            };
+            save("upper", &r.top)?;
+            save("lower", &r.bottom)?;
+            save("3d", &r.layer3d)?;
+            for (n, img) in &r.layers {
+                save(n, img)?;
+            }
+            save("banner", &r.banner)?;
+            if out.json {
+                out.line(serde_json::json!({ "schema": SCHEMA, "type": "title-render", "files": written }));
+            } else {
+                for p in &written {
+                    println!("  wrote {}", p.display());
+                }
+                let c = r.check;
+                println!(
+                    "Banner check: {:.1}% of the logo kept, {} legendary pixels visible ({:.1}% of it): {}",
+                    c.logo_kept * 100.0,
+                    c.legendary_pixels,
+                    c.legendary_visible * 100.0,
+                    if c.passes() { "pass" } else { "FAIL" }
+                );
+                println!("These images come from your ROM; do not share or commit them.");
             }
             Ok(())
         }
@@ -425,11 +565,23 @@ fn run(cli: Cli, out: &mut Out) -> Result<(), Error> {
             if out.json {
                 out.line(serde_json::json!({ "schema": SCHEMA, "type": "bundle", "root": b.root, "ok": tools.is_ok() }));
             } else {
-                println!("Bundle {} at {}", b.manifest.packager_release, b.root.display());
+                println!(
+                    "Bundle {} at {}",
+                    b.manifest.packager_release,
+                    b.root.display()
+                );
                 println!("  makerom {}  ({})", t.makerom.version, t.makerom.commit);
-                println!("  bannertool {}  ({})", t.bannertool.version, t.bannertool.commit);
+                println!(
+                    "  bannertool {}  ({})",
+                    t.bannertool.version, t.bannertool.commit
+                );
                 for (k, g) in &b.manifest.games {
-                    println!("  {k}: port {} @ {}  CIA {:?}", g.port_version, &g.source_commit[..g.source_commit.len().min(12)], g.cia_version);
+                    println!(
+                        "  {k}: port {} @ {}  CIA {:?}",
+                        g.port_version,
+                        &g.source_commit[..g.source_commit.len().min(12)],
+                        g.cia_version
+                    );
                 }
             }
             tools?;
@@ -443,7 +595,11 @@ fn run(cli: Cli, out: &mut Out) -> Result<(), Error> {
 
 fn main() -> ExitCode {
     let cli = Cli::parse();
-    let mut out = Out { json: cli.json, quiet: cli.quiet, last_pct: None };
+    let mut out = Out {
+        json: cli.json,
+        quiet: cli.quiet,
+        last_pct: None,
+    };
     match run(cli, &mut out) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
@@ -473,7 +629,12 @@ fn run_release(out: &mut Out, cmd: ReleaseCmd) -> Result<(), Error> {
                 }
             }
         }
-        ReleaseCmd::Fetch { game, refresh, offline, with_tools } => {
+        ReleaseCmd::Fetch {
+            game,
+            refresh,
+            offline,
+            with_tools,
+        } => {
             let opts = johjoh_release::Options { refresh, offline };
             let show = !(out.json || out.quiet);
             for g in selected_games(&game)? {
@@ -496,7 +657,14 @@ fn run_release(out: &mut Out, cmd: ReleaseCmd) -> Result<(), Error> {
                     if out.json {
                         out.line(serde_json::json!({ "schema": SCHEMA, "type": "release-file", "file": f }));
                     } else {
-                        println!("{:<10} {} {}  {}{}", g.key(), f.tag, f.asset, f.path.display(), if f.cached { "  (cached)" } else { "" });
+                        println!(
+                            "{:<10} {} {}  {}{}",
+                            g.key(),
+                            f.tag,
+                            f.asset,
+                            f.path.display(),
+                            if f.cached { "  (cached)" } else { "" }
+                        );
                     }
                 }
             }

@@ -1,10 +1,9 @@
 //! Static title-scene composition contract (docs/05..07).
 //!
-//! The release gate requires a fully composed original title frame rendered
-//! from the user's ROM (2D layers + the legendary's 3D model). That renderer
-//! is not implemented yet: [`RomTitleComposer`] currently performs Stage A
-//! (resource inventory) and then fails explicitly. It never falls back to
-//! generic art or an approximation. An explicit user-supplied image
+//! [`RomTitleComposer`] renders the original title frame from the user's ROM
+//! (2D layers + the legendary's 3D model) by a frozen per-game recipe, and
+//! fails explicitly when it cannot. It never falls back to generic art or an
+//! approximation. An explicit user-supplied image
 //! ([`UserImageComposer`]) exists only as the documented advanced override.
 
 use std::path::Path;
@@ -73,7 +72,12 @@ pub struct MemberInfo {
 pub fn inventory(rom: &VerifiedRom) -> Result<Vec<MemberInfo>, ArtError> {
     let mut f = rom.open()?;
     // Use the named-file view regardless of packing policy.
-    let fs = nitrofs::parse(&mut f, &rom.header, rom.length, johjoh_profiles::NitroFsPolicy::FntNamedOnly)?;
+    let fs = nitrofs::parse(
+        &mut f,
+        &rom.header,
+        rom.length,
+        johjoh_profiles::NitroFsPolicy::FntNamedOnly,
+    )?;
     let data = nitrofs::read_file(&mut f, &fs, title_narc_path(rom.game), rom.length)?;
     let narc = Narc::parse(&data)?;
     let mut out = Vec::with_capacity(narc.len());
@@ -81,30 +85,82 @@ pub fn inventory(rom: &VerifiedRom) -> Result<Vec<MemberInfo>, ArtError> {
         let m = narc.member(i)?;
         let magic = (m.len() >= 4 && m[..4].iter().all(|b| b.is_ascii_alphanumeric()))
             .then(|| String::from_utf8_lossy(&m[..4]).into_owned());
-        let compressed = (magic.is_none() && m.len() >= 4 && matches!(m[0], 0x10 | 0x11)).then_some(m[0]);
-        out.push(MemberInfo { index: i, size: m.len(), magic, compressed });
+        let compressed =
+            (magic.is_none() && m.len() >= 4 && matches!(m[0], 0x10 | 0x11)).then_some(m[0]);
+        out.push(MemberInfo {
+            index: i,
+            size: m.len(),
+            magic,
+            compressed,
+        });
     }
     Ok(out)
 }
 
-/// The ROM-derived composer. Recipes are not frozen yet (docs/13 GP-030..034).
+/// Read the edition's title archive from the verified ROM.
+pub fn title_narc(rom: &VerifiedRom) -> Result<Vec<u8>, ArtError> {
+    let mut f = rom.open()?;
+    let fs = nitrofs::parse(
+        &mut f,
+        &rom.header,
+        rom.length,
+        johjoh_profiles::NitroFsPolicy::FntNamedOnly,
+    )?;
+    Ok(nitrofs::read_file(
+        &mut f,
+        &fs,
+        title_narc_path(rom.game),
+        rom.length,
+    )?)
+}
+
+/// The legendary each edition's title scene shows.
+pub fn legendary(game: Game) -> &'static str {
+    match game {
+        Game::HeartGold => "Ho-Oh",
+        Game::SoulSilver => "Lugia",
+        Game::Platinum => "Giratina",
+    }
+}
+
+/// Render the full title scene (both screens, every layer, the banner) by
+/// the edition's frozen recipe.
+pub fn render_full(rom: &VerifiedRom) -> Result<crate::compose::Rendered, ArtError> {
+    let recipe = crate::recipe::load(rom.game)?;
+    let narc = title_narc(rom)?;
+    crate::compose::render(&narc, &recipe).map_err(|e| {
+        ArtError::TitleScene(format!(
+            "the original {} title scene ({}) could not be rendered from this ROM: {e}. No substitute art is used",
+            rom.game,
+            legendary(rom.game)
+        ))
+    })
+}
+
+/// The ROM-derived composer (recipes in `crates/johjoh-art/recipes`).
 pub struct RomTitleComposer;
 
 impl TitleComposer for RomTitleComposer {
     fn render_static(&self, rom: &VerifiedRom) -> Result<ComposedScene, ArtError> {
-        let members = inventory(rom)?;
-        Err(ArtError::TitleScene(format!(
-            "original title-screen composition for {} is not implemented yet (the title archive was found: {} members). \
-             Original artwork needs the ROM-derived {} scene, which johjoh cannot render yet; build with programmer art instead, \
-             or pass an explicit --title-image you captured yourself",
-            rom.game,
-            members.len(),
-            match rom.game {
-                Game::HeartGold => "Ho-Oh",
-                Game::SoulSilver => "Lugia",
-                Game::Platinum => "Giratina",
-            }
-        )))
+        let recipe = crate::recipe::load(rom.game)?;
+        let r = render_full(rom)?;
+        if !r.check.passes() {
+            return Err(ArtError::TitleScene(format!(
+                "the {} banner crop failed its check ({:.0}% of the logo, {:.0}% of {} visible)",
+                rom.game,
+                r.check.logo_kept * 100.0,
+                r.check.legendary_visible * 100.0,
+                legendary(rom.game)
+            )));
+        }
+        Ok(ComposedScene {
+            upper_screen: Some(r.top),
+            banner: r.banner,
+            origin: ArtOrigin::RomComposed,
+            selected_frame: Some(recipe.frame),
+            recipe_version: Some(recipe.recipe_version),
+            layers: r.audit,
+        })
     }
 }
 
@@ -116,7 +172,9 @@ pub struct UserImageComposer {
 
 impl UserImageComposer {
     pub fn load(path: &Path) -> Result<Self, ArtError> {
-        Ok(UserImageComposer { image: Rgba8Image::load_png(path)? })
+        Ok(UserImageComposer {
+            image: Rgba8Image::load_png(path)?,
+        })
     }
 }
 
@@ -131,11 +189,9 @@ impl TitleComposer for UserImageComposer {
                 b.pixels.copy_from_slice(&img.pixels[32 * row..160 * row]);
                 (Some(img.clone()), b)
             }
-            (w, h) => {
-                return Err(ArtError::Image(format!(
-                    "--title-image must be 256x128 (a banner) or 256x192 (a top screen), not {w}x{h}"
-                )))
-            }
+            (w, h) => return Err(ArtError::Image(format!(
+                "--title-image must be 256x128 (a banner) or 256x192 (a top screen), not {w}x{h}"
+            ))),
         };
         Ok(ComposedScene {
             upper_screen: upper,

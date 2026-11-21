@@ -1,5 +1,7 @@
 # Mandatory static title-screen composition engine
 
+> **Status (2026-11-21):** implemented. See `docs/18-title-scene-evidence.md` for the renderer, the per-game SceneEvidence and what remains unverified.
+
 ## Requirement and definition
 
 **Full original-game composition is in the first functional release.** A frame must be assembled using **graphics/models and animation state read from the user's verified ROM**, not pre-rendered Nintendo assets in the app and not a guessed visual approximation. The first release produces **one static 3DS upper-screen banner** per game. Still scenes **include a 3D legendary model rendering** baked into the 256×128 image if the selected source frame includes one. This is not yet a live 3DS CGFX model/banner.
