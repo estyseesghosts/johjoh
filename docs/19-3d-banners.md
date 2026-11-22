@@ -6,14 +6,13 @@ idle animation from your ROM, turning on the HOME Menu's upper screen in front
 of the game's logo. This implements the roadmap in `docs/14`, steps R3 and R4.
 It does not change the title ID, the forwarder or the `.pak`.
 
-> **Status (2026-11-21).** The first version crashed the HOME Menu on
-> hardware as soon as its title was highlighted (all three games). Bisection
-> on a console showed the packaging is fine (the tested CGFX through johjoh's
-> packaging works) and that every crashing Platinum variant lacked the tested
-> layout: its backdrop card, its counter-spin, or its logo card. So every
-> banner now keeps the tested layout exactly (below). johjoh's Platinum banner
-> is byte-identical to the tested one except for texture pixels. HG/SS are
-> awaiting a hardware check.
+> **Status (2026-11-21):** only Platinum ships a 3D banner: Giratina alone on a
+> glow, with no logo (its logo card stays, fully transparent, so the scene keeps
+> the hardware-tested structure). HeartGold and SoulSilver 3D banners (Ho-Oh,
+> Lugia) crashed the HOME Menu on hardware, so those editions ship a flat
+> banner: the game's own title-screen logo, already cut out of its background,
+> centred on a transparent 256x128 picture. The Ho-Oh/Lugia code stays for
+> `render-banner` experiments.
 
 ```text
 johjoh render-banner ROM --out DIR   # DIR/<game>-banner.cgfx + a preview sheet

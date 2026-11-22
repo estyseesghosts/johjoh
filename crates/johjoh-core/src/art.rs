@@ -86,13 +86,19 @@ pub fn original_identity(rom: &VerifiedRom) -> Result<OriginalIdentity, Error> {
 /// Original art: needs the composed ROM title scene (or an explicit override).
 pub fn original(rom: &VerifiedRom, title_image: Option<&std::path::Path>) -> Result<ForwarderArt, Error> {
     let id = original_identity(rom)?;
-    let scene = match title_image {
+    let mut scene = match title_image {
         Some(path) => UserImageComposer::load(path)?.render_static(rom)?,
         None => RomTitleComposer.render_static(rom)?,
     };
-    let banner_cgfx = match title_image {
-        Some(_) => None,
-        None => Some(johjoh_art::banner3d::build(rom)?.cgfx),
+    // Platinum: the animated Giratina. HeartGold/SoulSilver: their own title
+    // logo, flat (their 3D banners crash the HOME Menu, docs/19).
+    let banner_cgfx = match (title_image, rom.game) {
+        (Some(_), _) => None,
+        (None, Game::Platinum) => Some(johjoh_art::banner3d::build(rom)?.cgfx),
+        (None, _) => {
+            scene.banner = johjoh_art::banner3d::logo_banner(rom)?;
+            None
+        }
     };
     let smdh = Smdh::new(id.titles.clone(), &id.small, &id.large)?;
     Ok(ForwarderArt {

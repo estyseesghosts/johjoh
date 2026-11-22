@@ -48,11 +48,14 @@ pub struct GameBanner {
     /// The title screen's BG to use as the soft glow behind it (None:
     /// johjoh's own glow).
     pub backdrop_bg: Option<&'static str>,
+    /// Put the game's logo card in front (false: the card stays, fully
+    /// transparent, so the scene keeps the hardware-tested structure).
+    pub show_logo: bool,
 }
 
 pub fn game_banner(game: Game) -> GameBanner {
     match game {
-        Game::Platinum => GameBanner { bmd: 1, bca: 2, keep: &[], placement: platinum_reference_placement(), backdrop_bg: None },
+        Game::Platinum => GameBanner { bmd: 1, bca: 2, keep: &[], placement: platinum_reference_placement(), backdrop_bg: None, show_logo: false },
         Game::HeartGold => GameBanner {
             bmd: 25,
             bca: 26,
@@ -71,6 +74,7 @@ pub fn game_banner(game: Game) -> GameBanner {
                 ..platinum_reference_placement()
             },
             backdrop_bg: Some("upper-bg3"),
+            show_logo: true,
         },
         Game::SoulSilver => GameBanner {
             bmd: 20,
@@ -89,6 +93,7 @@ pub fn game_banner(game: Game) -> GameBanner {
                 ..platinum_reference_placement()
             },
             backdrop_bg: Some("upper-bg3"),
+            show_logo: true,
         },
     }
 }
@@ -233,6 +238,21 @@ fn fade_edges(out: &mut crate::Rgba8Image) {
     }
 }
 
+/// The flat HOME Menu banner for editions without a 3D one: the game's own
+/// title-screen logo (its layer is already cut out of the background),
+/// cropped and centred on a transparent 256x128 picture.
+pub fn logo_banner(rom: &johjoh_rom::VerifiedRom) -> Result<crate::Rgba8Image, ArtError> {
+    let r = crate::scene::render_full(rom)?;
+    let layer = r
+        .layers
+        .iter()
+        .find(|(n, _)| n == "upper-bg2")
+        .map(|(_, i)| i)
+        .ok_or_else(|| ArtError::TitleScene("the title screen's logo layer is missing".into()))?;
+    let logo = crop_visible(layer).ok_or_else(|| ArtError::TitleScene("the title screen's logo layer is empty".into()))?;
+    Ok(fit(&logo, 256, 128))
+}
+
 pub struct Banner3d {
     pub scene: scene::Scene,
     pub cgfx: Vec<u8>,
@@ -263,7 +283,7 @@ pub fn build_scene_with(rom: &johjoh_rom::VerifiedRom, g: &GameBanner) -> Result
     };
     let logo = crop_visible(layer("upper-bg2")?).ok_or_else(|| ArtError::TitleScene("the title screen's logo layer is empty".into()))?;
     // in the tested logo's place: one texel per screen pixel, over the lower bar
-    let logo = fit(&logo, LOGO_PX.0, LOGO_PX.1);
+    let logo = if g.show_logo { fit(&logo, LOGO_PX.0, LOGO_PX.1) } else { crate::Rgba8Image::new(LOGO_PX.0, LOGO_PX.1) };
     let front = [card("logo", &logo, LOGO_WIDTH, LOGO_CENTER, AlphaMode::Blend)];
     let glow = match g.backdrop_bg {
         Some(bg) => glow(layer(bg)?),
