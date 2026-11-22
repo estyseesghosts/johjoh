@@ -608,6 +608,7 @@ impl Johjoh {
         }
 
         group(cx)
+            .flex_1()
             .child(heading("HOME Menu appearance", cx))
             .child(art)
             .child(caption(
@@ -674,7 +675,6 @@ impl Johjoh {
         let outcome = self.outcome.as_ref()?;
         Some(match outcome {
             Outcome::Built(report) => {
-                let dest = report.destination.clone();
                 let mut list = div()
                     .flex()
                     .flex_col()
@@ -683,7 +683,10 @@ impl Johjoh {
                 for o in &report.outputs {
                     list = list.child(o.path.clone());
                 }
-                group(cx)
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(6.))
                     .child(div().font_weight(FontWeight::SEMIBOLD).text_color(hsla(theme.colors.success)).child("Package built and verified"))
                     .child(list)
                     .children(report.warnings.iter().map(|w| caption(w.clone(), cx)))
@@ -691,12 +694,6 @@ impl Johjoh {
                         "Install the CIA with FBI on a 3DS running Luma3DS. Don't share files made from your ROM.",
                         cx,
                     ))
-                    .child(
-                        div().flex().child(
-                            Button::new("open-dest", "Open Folder")
-                                .on_click(move |_, _, cx| cx.open_with_system(&dest)),
-                        ),
-                    )
                     .into_any_element()
             }
             Outcome::Failed { kind, message } => {
@@ -744,6 +741,29 @@ impl Johjoh {
                     .into_any_element()
             }
         })
+    }
+
+    /// The build log tile: what the last build made (or why it failed), a
+    /// note while one runs, and a hint before the first.
+    fn render_log(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
+        let body = match self.render_outcome(cx) {
+            Some(outcome) if !self.busy() => outcome,
+            _ => caption(
+                if self.busy() {
+                    "Building… progress is shown below."
+                } else {
+                    "Nothing built yet. Add your ROMs, choose a destination, then Build Package."
+                },
+                cx,
+            )
+            .into_any_element(),
+        };
+        group(cx)
+            .flex_1()
+            .min_h_0()
+            .overflow_hidden()
+            .child(heading("Build log", cx))
+            .child(body)
     }
 
     fn render_bottom(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -802,9 +822,22 @@ impl Johjoh {
                 .disabled(self.blocker().is_some())
                 .on_click(cx.listener(|view, _, _, cx| view.start_build(cx)))
         };
+        // After a build: its folder, beside Build in the lower right corner.
+        let open = match (&self.outcome, self.busy()) {
+            (Some(Outcome::Built(report)), false) => {
+                let dest = report.destination.clone();
+                Some(
+                    Button::new("open-dest", "Open Folder")
+                        .on_click(move |_, _, cx| cx.open_with_system(&dest)),
+                )
+            }
+            _ => None,
+        };
         div()
             .flex()
             .justify_end()
+            .gap(px(8.))
+            .children(open)
             .child(action.style(ButtonStyle::Push).min_width(120.))
     }
 }
@@ -815,7 +848,7 @@ impl Render for Johjoh {
         let options = self.render_options(cx).into_any_element();
         let destination = self.render_destination(cx).into_any_element();
         let action = self.render_action(cx).into_any_element();
-        let outcome = self.render_outcome(cx);
+        let log = self.render_log(cx).into_any_element();
         let bottom = self.render_bottom(cx).into_any_element();
         let theme = cx.theme().clone();
         div()
@@ -831,23 +864,54 @@ impl Render for Johjoh {
                     .fixed_size()
                     .bottom_bar(bottom)
                     .child(
+                        // One fixed window size, so nothing scrolls: a grid of
+                        // tiles, what goes in on the left, where it goes and
+                        // the build log on the right, both columns ending on
+                        // one line; Build below, in the lower right corner.
+                        // Sized for three ROMs and a full three-game report.
                         div()
                             .id("content")
                             .size_full()
-                            .overflow_y_scroll()
                             .flex()
                             .flex_col()
                             .gap(px(12.))
                             .p(px(16.))
-                            .child(roms)
-                            .child(options)
-                            .child(destination)
-                            .child(action)
-                            .children(outcome),
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_h_0()
+                                    .flex()
+                                    .gap(px(12.))
+                                    .child(
+                                        div()
+                                            .flex_1()
+                                            .min_w_0()
+                                            .flex()
+                                            .flex_col()
+                                            .gap(px(12.))
+                                            .child(roms)
+                                            .child(div().flex_1().flex().flex_col().child(options)),
+                                    )
+                                    .child(
+                                        div()
+                                            .flex_1()
+                                            .min_w_0()
+                                            .flex()
+                                            .flex_col()
+                                            .gap(px(12.))
+                                            .child(destination)
+                                            .child(log),
+                                    ),
+                            )
+                            .child(action),
                     ),
             )
     }
 }
+
+/// The window's one size, in logical pixels.
+const WINDOW_W: f32 = 920.;
+const WINDOW_H: f32 = 740.;
 
 fn main() {
     gpui_platform::application().run(|cx: &mut App| {
@@ -867,7 +931,7 @@ fn main() {
             }
         })
         .detach();
-        let bounds = Bounds::centered(None, size(px(600.), px(760.)), cx);
+        let bounds = Bounds::centered(None, size(px(WINDOW_W), px(WINDOW_H)), cx);
         // Fixed size: no resize edges, zoom disabled.
         let options = fixed_window_options("johjoh", bounds, cx);
         if let Err(error) = open_window(options, cx, |window, cx| {

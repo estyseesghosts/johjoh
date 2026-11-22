@@ -6,6 +6,14 @@ idle animation from your ROM, turning on the HOME Menu's upper screen in front
 of the game's logo. This implements the roadmap in `docs/14`, steps R3 and R4.
 It does not change the title ID, the forwarder or the `.pak`.
 
+> **Status (2026-11-21): these banners crash the HOME Menu on hardware.** All
+> three (Ho-Oh, Lugia and Giratina) crash it as soon as their title is
+> highlighted. Every CGFX name lookup resolves correctly (each DICT was
+> checked), and the CGFX inside each CIA is the one generated. Bisection CIAs
+> (the tested reference CGFX through johjoh's packaging, and Platinum with one
+> difference at a time) are being tried on a console. Until that is resolved,
+> treat the 3D banner as broken.
+
 ```text
 johjoh render-banner ROM --out DIR   # DIR/<game>-banner.cgfx + a preview sheet
 ```
@@ -92,10 +100,9 @@ hardware check:
 
 - **pycgfx.** The CGFX writer (`cgfx/`) follows
   [skyfloogle/pycgfx](https://github.com/skyfloogle/pycgfx) (commit `1f78850`)
-  closely: its object layout, serializer and output. pycgfx has **no licence
-  file**. Until its author grants one, or the writer is redone independently
-  from public-domain format documentation (SPICA, 3dbrew), this blocks a
-  public release. See `THIRD_PARTY.md`.
+  closely: its object layout, serializer and output. pycgfx is MIT-licensed
+  (Copyright (c) 2025 Floogle; its licence file was added in `6c2e0cd`). The
+  licence ships as `licenses/pycgfx-LICENSE.txt`; see `THIRD_PARTY.md`.
 - **pokeplatinum-3ds.** The scene and parts code is ported from
   pokeplatinum-3ds's `tools/banner3d`, which is GPL-3.0, like johjoh.
 - **Built banners.** The banners themselves contain the game's model and are

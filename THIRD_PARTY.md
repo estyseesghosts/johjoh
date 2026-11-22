@@ -32,7 +32,7 @@ The Linux makerom and bannertool are built from the same commits by
 
 | Component | Licence | Where |
 | --- | --- | --- |
-| [skyfloogle/pycgfx](https://github.com/skyfloogle/pycgfx) (`1f78850`): the CGFX object layout and serializer | **not yet declared**: pycgfx has no licence file; it must be cleared before a public release (`docs/19`) | `crates/johjoh-art/src/cgfx` |
+| [skyfloogle/pycgfx](https://github.com/skyfloogle/pycgfx) (`1f78850`): the CGFX object layout and serializer | MIT, Copyright (c) 2025 Floogle (`licenses/pycgfx-LICENSE.txt`; the licence was added in `6c2e0cd`, after the ported commit) | `crates/johjoh-art/src/cgfx` |
 | pokeplatinum-3ds `tools/banner3d` (Sinjoh): NSBMD/NSBCA to banner scene | GPL-3.0 | `crates/johjoh-art/src/banner3d` |
 | [apicula](https://github.com/scurest/apicula): NitroSystem format knowledge only, via the above (no code) | n/a | `crates/johjoh-art/src/banner3d/nitro.rs` |
 
