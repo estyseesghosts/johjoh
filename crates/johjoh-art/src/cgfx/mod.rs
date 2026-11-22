@@ -990,7 +990,10 @@ pub fn write_scene(s: &Scene) -> Result<Vec<u8>, ArtError> {
             }
             if s.counter_spin.as_deref() == Some(bone_name.as_str()) {
                 fields = Default::default();
-                fields[4] = Some(Seg { start: 0.0, end: frame_size, keys: vec![(0.0, 0.0), (frame_size, 2.0 * std::f64::consts::PI)] });
+                // one turn per HOME Menu spin, looping on its own inside a
+                // longer animation (the tested banner's spin is its whole length)
+                let spin = 60.0 * s.channels.iter().filter(|c| c.node == node).flat_map(|c| c.input.iter()).map(|&t| t as f64).fold(0.0, f64::max);
+                fields[4] = Some(Seg { start: 0.0, end: spin, keys: vec![(0.0, 0.0), (spin, 2.0 * std::f64::consts::PI)] });
             }
             const IGNORE: [i32; 9] = [0x10000, 0x20000, 0x40000, 0x80000, 0x100000, 0x200000, 0x800000, 0x1000000, 0x2000000];
             let flags = fields.iter().zip(IGNORE).filter(|(f, _)| f.is_none()).fold(0, |acc, (_, b)| acc | b);

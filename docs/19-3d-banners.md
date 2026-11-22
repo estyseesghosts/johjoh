@@ -6,13 +6,14 @@ idle animation from your ROM, turning on the HOME Menu's upper screen in front
 of the game's logo. This implements the roadmap in `docs/14`, steps R3 and R4.
 It does not change the title ID, the forwarder or the `.pak`.
 
-> **Status (2026-11-21): these banners crash the HOME Menu on hardware.** All
-> three (Ho-Oh, Lugia and Giratina) crash it as soon as their title is
-> highlighted. Every CGFX name lookup resolves correctly (each DICT was
-> checked), and the CGFX inside each CIA is the one generated. Bisection CIAs
-> (the tested reference CGFX through johjoh's packaging, and Platinum with one
-> difference at a time) are being tried on a console. Until that is resolved,
-> treat the 3D banner as broken.
+> **Status (2026-11-21).** The first version crashed the HOME Menu on
+> hardware as soon as its title was highlighted (all three games). Bisection
+> on a console showed the packaging is fine (the tested CGFX through johjoh's
+> packaging works) and that every crashing Platinum variant lacked the tested
+> layout: its backdrop card, its counter-spin, or its logo card. So every
+> banner now keeps the tested layout exactly (below). johjoh's Platinum banner
+> is byte-identical to the tested one except for texture pixels. HG/SS are
+> awaiting a hardware check.
 
 ```text
 johjoh render-banner ROM --out DIR   # DIR/<game>-banner.cgfx + a preview sheet
@@ -23,14 +24,23 @@ banner. It is not the 3DS's renderer.
 
 ## What each banner contains
 
-| Game | Model (title archive members) | Kept | Behind | In front |
-|---|---|---|---|---|
-| HeartGold | Ho-Oh, `a/0/4/6` 25 (NSBMD) + 26 (NSBCA) | materials `h_*` (the sky and clouds are left out) | the title screen's sun glow (upper BG3), faded | the logo (upper BG2) |
-| SoulSilver | Lugia, `a/0/4/6` 20 + 21 | materials `lugia8:*` (the sea is left out) | the title screen's water glow (upper BG3), faded | the logo |
-| Platinum | Giratina, `demo/title/titledemo.narc` 1 + 2 | all | nothing | the logo |
+| Game | Model (title archive members) | Kept | Behind |
+|---|---|---|---|
+| HeartGold | Ho-Oh, `a/0/4/6` 25 (NSBMD) + 26 (NSBCA) | materials `h_*` (the sky and clouds are left out) | the title screen's sun glow (upper BG3), faded |
+| SoulSilver | Lugia, `a/0/4/6` 20 + 21 | materials `lugia8:*` (the sea is left out) | the title screen's water glow (upper BG3), faded |
+| Platinum | Giratina, `demo/title/titledemo.narc` 1 + 2 | all | johjoh's own soft glow (the title screen has no backdrop to use) |
 
-The logo is cropped to its visible pixels and scaled to 64 px high, at one
-texel per screen pixel. It sits just above the HOME Menu's lower bar.
+### The tested layout, kept exactly
+
+Every banner keeps the tested banner's structure; only the pixels and the
+legendary differ:
+
+- the backdrop card: a 128x64 picture, 65 units wide at (0, 0.44, -30),
+  screen-facing, under the tested name `portal`;
+- the logo card: the title screen's logo fitted into 224x76 (one texel per
+  screen pixel), 14.9 units wide at (0, -2.46, 15), screen-facing;
+- the `autorotate` counter-spin: one turn per 10 s against the HOME Menu's
+  spin. In a longer idle (HG/SS: 12 s) it loops on its own.
 
 ## How it is made (`crates/johjoh-art/src/banner3d`, `cgfx`)
 
@@ -60,35 +70,35 @@ it skips unless they are set:
 
 ### Differences from the tested banner
 
-These are the changes from the hardware-tested reference. Each one needs a
-hardware check:
+These are the remaining changes from the hardware-tested reference:
 
-- **The model turns with the HOME Menu's spin.** The reference
-  counter-rotates it to hold it still; johjoh drops the counter-rotation.
 - **HG/SS keep only the legendary's own materials** and prune the joints that
   only the rest of the model used.
 - **Ho-Oh is sized by its animated poses.** Its animation scales it about 30×
   down from the bind pose. Joints the animation holds still keep their first
-  animated pose.
+  animated pose. It has 17 materials (36 draw parts) where Giratina has 5.
 - **Lugia gets baked shading.** Its textures are near-white; on the DS its
   form comes from lighting, and the tested materials are unlit. Each material
-  is split into up to 4 bands by face normal against a light from straight
-  above. Each band's material colour is the DS response
-  `emission + ambient + diffuse·(0.45 + 0.75·n·l)`. This stays within the
-  tested combiner (texture × material colour). Ho-Oh is left unlit: its
-  textures carry its colour, and the 15 extra materials would not fit.
-- **The logo and glow come from the ROM** (the reference uses its own art).
+  is split into 2 bands by face normal against a light from straight above.
+  Each band's material colour is the DS response
+  `emission + ambient + diffuse·(0.45 + 0.75·n·l)`. Each band edge splits
+  vertices, so 2 bands (1,981 vertices) keep it under the ~2,000-vertex
+  budget; 4 bands made 2,564. Ho-Oh is left unlit: its textures carry its
+  colour.
+- **HG/SS idles are 12 s** (Giratina's is 4 s), keyed every 12 (Ho-Oh) or 6
+  (Lugia) frames to stay under the largest banner proven on hardware.
+- **The pictures come from the ROM** (the reference uses its own art).
 
 ## Limits
 
 - **Size.** CGFX is at most 0x80000 bytes; materials cost about 2.7 KB each.
   The largest banner proven on hardware was about 431 KB.
 
-  | Game | CGFX size | Key step |
-  |---|---|---|
-  | HeartGold | 437 KB | 6 |
-  | SoulSilver | 425 KB | 4 |
-  | Platinum | 279 KB | 4 |
+  | Game | CGFX size | Key step | Vertices |
+  |---|---|---|---|
+  | HeartGold | 414 KB | 12 | 1,362 |
+  | SoulSilver | 380 KB | 6 | 1,981 |
+  | Platinum | 349 KB (as tested) | 4 | 1,680 |
 
   A banner over the limit is an error; johjoh never silently falls back.
 - **The HOME Menu caches banners per title ID.** To see a new banner, delete

@@ -45,37 +45,32 @@ pub struct GameBanner {
     /// Material-name prefixes kept (empty: every material).
     pub keep: &'static [&'static str],
     pub placement: Placement,
-    /// Use the title screen's backdrop BG as a soft glow behind it.
+    /// The title screen's BG to use as the soft glow behind it (None:
+    /// johjoh's own glow).
     pub backdrop_bg: Option<&'static str>,
-    /// The logo's height on screen, in pixels (at most its own).
-    pub logo_height_px: f64,
 }
 
 pub fn game_banner(game: Game) -> GameBanner {
-    let rotating = |mut p: Placement| {
-        p.counter_spin = false;
-        p
-    };
     match game {
-        Game::Platinum => GameBanner { bmd: 1, bca: 2, keep: &[], placement: rotating(platinum_reference_placement()), backdrop_bg: None, logo_height_px: 64.0 },
+        Game::Platinum => GameBanner { bmd: 1, bca: 2, keep: &[], placement: platinum_reference_placement(), backdrop_bg: None },
         Game::HeartGold => GameBanner {
             bmd: 25,
             bca: 26,
             keep: &["h_"],
             placement: Placement {
                 node_prefix: "HoOh",
-                // keys every 0.2 s keep it near the largest banner proven on hardware
-                key_step: 6,
+                // keys every 0.4 s keep it inside the largest banner proven on
+                // hardware (431 KB)
+                key_step: 12,
                 material_prefix: "hooh",
                 uv_offsets: Vec::new(),
                 prune_joints: true,
                 fit_animated: true,
                 shade_bands: 0,
                 hover: 0.0,
-                ..rotating(platinum_reference_placement())
+                ..platinum_reference_placement()
             },
             backdrop_bg: Some("upper-bg3"),
-            logo_height_px: 64.0,
         },
         Game::SoulSilver => GameBanner {
             bmd: 20,
@@ -87,12 +82,13 @@ pub fn game_banner(game: Game) -> GameBanner {
                 uv_offsets: Vec::new(),
                 prune_joints: true,
                 fit_animated: true,
-                shade_bands: 4,
+                // 2 bands keep it under ~2000 vertices (each band edge splits them)
+                shade_bands: 2,
+                key_step: 6,
                 hover: 0.0,
-                ..rotating(platinum_reference_placement())
+                ..platinum_reference_placement()
             },
             backdrop_bg: Some("upper-bg3"),
-            logo_height_px: 64.0,
         },
     }
 }
@@ -168,9 +164,62 @@ fn downscale(img: &crate::Rgba8Image, w: u32, h: u32) -> crate::Rgba8Image {
     out
 }
 
-/// A backdrop BG as a soft glow: a quarter of its size, its edges faded out.
+/// The tested banner's card shapes (pokeplatinum-3ds `scene.py`): every
+/// banner keeps them exactly, so its cards differ from the tested ones only in
+/// their pixels. The backdrop keeps the tested name too.
+const BACK_NAME: &str = "portal";
+const BACK_PX: (u32, u32) = (128, 64);
+const BACK_WIDTH: f64 = 65.0;
+const BACK_CENTER: [f64; 3] = [0.0, 0.44, -30.0];
+const LOGO_PX: (u32, u32) = (224, 76);
+const LOGO_WIDTH: f64 = 14.9;
+const LOGO_CENTER: [f64; 3] = [0.0, -2.46, 15.0];
+
+/// A picture scaled to fit inside `w` x `h` (never enlarged), centred on a
+/// transparent `w` x `h` canvas.
+fn fit(img: &crate::Rgba8Image, w: u32, h: u32) -> crate::Rgba8Image {
+    let k = (w as f64 / img.width as f64).min(h as f64 / img.height as f64).min(1.0);
+    let (sw, sh) = (((img.width as f64 * k).round() as u32).clamp(1, w), ((img.height as f64 * k).round() as u32).clamp(1, h));
+    let small = downscale(img, sw, sh);
+    let mut out = crate::Rgba8Image::new(w, h);
+    let (ox, oy) = ((w - sw) / 2, (h - sh) / 2);
+    for y in 0..sh {
+        for x in 0..sw {
+            out.put(ox + x, oy + y, small.get(x, y));
+        }
+    }
+    out
+}
+
+/// A backdrop BG as a soft glow: its middle band at the tested backdrop's
+/// size, its edges faded out.
 fn glow(img: &crate::Rgba8Image) -> crate::Rgba8Image {
-    let mut out = downscale(img, (img.width / 4).max(1), (img.height / 4).max(1));
+    let band = img.height.min(img.width * BACK_PX.1 / BACK_PX.0);
+    let mut mid = crate::Rgba8Image::new(img.width, band);
+    let y0 = (img.height - band) / 2;
+    for y in 0..band {
+        for x in 0..img.width {
+            mid.put(x, y, img.get(x, y0 + y));
+        }
+    }
+    let mut out = downscale(&mid, BACK_PX.0, BACK_PX.1);
+    fade_edges(&mut out);
+    out
+}
+
+/// johjoh's own glow, for a title screen with no backdrop to use.
+fn plain_glow() -> crate::Rgba8Image {
+    let mut out = crate::Rgba8Image::new(BACK_PX.0, BACK_PX.1);
+    for y in 0..BACK_PX.1 {
+        for x in 0..BACK_PX.0 {
+            out.put(x, y, [150, 60, 120, 200]);
+        }
+    }
+    fade_edges(&mut out);
+    out
+}
+
+fn fade_edges(out: &mut crate::Rgba8Image) {
     let (w, h) = (out.width, out.height);
     for y in 0..h {
         for x in 0..w {
@@ -182,7 +231,6 @@ fn glow(img: &crate::Rgba8Image) -> crate::Rgba8Image {
             out.put(x, y, p);
         }
     }
-    out
 }
 
 pub struct Banner3d {
@@ -214,21 +262,14 @@ pub fn build_scene_with(rom: &johjoh_rom::VerifiedRom, g: &GameBanner) -> Result
         r.layers.iter().find(|(n, _)| n == name).map(|(_, i)| i).ok_or_else(|| ArtError::TitleScene(format!("the title screen's {name} layer is missing")))
     };
     let logo = crop_visible(layer("upper-bg2")?).ok_or_else(|| ArtError::TitleScene("the title screen's logo layer is empty".into()))?;
-    // small enough to leave the legendary the stage, still one texel per pixel
-    let k = (g.logo_height_px / logo.height as f64).min(1.0);
-    let logo = downscale(&logo, ((logo.width as f64 * k).round() as u32).max(1), ((logo.height as f64 * k).round() as u32).max(1));
-    // the logo at one texel per screen pixel, its bottom on the lower bar
-    let z = 15.0;
-    let ppu = px_per_unit(z);
-    let width = logo.width as f64 / ppu;
-    let bottom_px = 206.0;
-    let cy = 1.0 - (bottom_px - logo.height as f64 / 2.0 - 120.0) / ppu;
-    let front = [card("logo", &logo, width, [0.0, cy, z], AlphaMode::Blend)];
-    let mut back = Vec::new();
-    if let Some(bg) = g.backdrop_bg {
-        let glow = glow(layer(bg)?);
-        back.push(card("glow", &glow, 65.0, [0.0, 0.44, -30.0], AlphaMode::Blend));
-    }
+    // in the tested logo's place: one texel per screen pixel, over the lower bar
+    let logo = fit(&logo, LOGO_PX.0, LOGO_PX.1);
+    let front = [card("logo", &logo, LOGO_WIDTH, LOGO_CENTER, AlphaMode::Blend)];
+    let glow = match g.backdrop_bg {
+        Some(bg) => glow(layer(bg)?),
+        None => plain_glow(),
+    };
+    let back = [card(BACK_NAME, &glow, BACK_WIDTH, BACK_CENTER, AlphaMode::Blend)];
     scene::build(&parts, &g.placement, &back, &front)
 }
 
@@ -241,8 +282,8 @@ pub fn card(name: &str, img: &crate::Rgba8Image, width: f64, center: [f64; 3], m
 /// checking this writer against the CGFX that was tried on hardware.
 pub fn reference_platinum_cgfx(nsbmd: &[u8], nsbca: &[u8], portal: &crate::Rgba8Image, logo: &crate::Rgba8Image) -> Result<Vec<u8>, ArtError> {
     let parts = parts::build(nsbmd, Some(nsbca), &|_| true)?;
-    let back = [card("portal", portal, 65.0, [0.0, 0.44, -30.0], AlphaMode::Blend)];
-    let front = [card("logo", logo, 14.9, [0.0, -2.46, 15.0], AlphaMode::Blend)];
+    let back = [card(BACK_NAME, portal, BACK_WIDTH, BACK_CENTER, AlphaMode::Blend)];
+    let front = [card("logo", logo, LOGO_WIDTH, LOGO_CENTER, AlphaMode::Blend)];
     let s = scene::build(&parts, &platinum_reference_placement(), &back, &front)?;
     crate::cgfx::write_scene(&s)
 }
