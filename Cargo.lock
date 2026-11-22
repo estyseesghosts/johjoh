@@ -2607,6 +2607,7 @@ version = "0.1.0"
 dependencies = [
  "johjoh-profiles",
  "johjoh-rom",
+ "libm",
  "png 0.17.16",
  "serde",
  "serde_json",

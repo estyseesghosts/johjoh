@@ -17,6 +17,9 @@ pub const ICON_BACKGROUND: [u8; 3] = [255, 255, 255];
 pub struct ForwarderArt {
     pub smdh: Vec<u8>,
     pub banner: Rgba8Image,
+    /// The animated 3D banner (CGFX) made from the ROM, for Original art
+    /// without a --title-image; it replaces `banner` in the CIA.
+    pub banner_cgfx: Option<Vec<u8>>,
     pub origin: &'static str,
     pub short_title: String,
     pub long_title: String,
@@ -37,6 +40,7 @@ pub fn programmer(bundle: &Bundle, game: Game) -> Result<ForwarderArt, Error> {
     Ok(ForwarderArt {
         smdh: smdh.to_bytes(),
         banner,
+        banner_cgfx: None,
         origin: "programmer",
         short_title: p.generic_short_title.into(),
         long_title: p.generic_long_title.into(),
@@ -86,10 +90,15 @@ pub fn original(rom: &VerifiedRom, title_image: Option<&std::path::Path>) -> Res
         Some(path) => UserImageComposer::load(path)?.render_static(rom)?,
         None => RomTitleComposer.render_static(rom)?,
     };
+    let banner_cgfx = match title_image {
+        Some(_) => None,
+        None => Some(johjoh_art::banner3d::build(rom)?.cgfx),
+    };
     let smdh = Smdh::new(id.titles.clone(), &id.small, &id.large)?;
     Ok(ForwarderArt {
         smdh: smdh.to_bytes(),
         banner: scene.banner,
+        banner_cgfx,
         origin: match scene.origin {
             ArtOrigin::RomComposed => "rom",
             ArtOrigin::UserOverride => "user_override",

@@ -51,6 +51,7 @@ serde_json = "1"
 toml = "0.8"
 clap = { version = "4", features = ["derive"] }
 png = "0.17"
+libm = "0.2.16"
 ureq = "2.12"
 
 # GUI only. Silvestris is pinned to source-list-shell @ d1db8f0c; GPUI is

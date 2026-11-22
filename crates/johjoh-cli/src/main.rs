@@ -219,6 +219,13 @@ enum Cmd {
         #[arg(long)]
         out: Option<PathBuf>,
     },
+    /// Build the animated 3D HOME Menu banner from the ROM's title screen and
+    /// write it (banner.cgfx) with a preview contact sheet into a directory.
+    RenderBanner {
+        rom: PathBuf,
+        #[arg(long)]
+        out: PathBuf,
+    },
     /// Show the bundled tools and forwarder releases, verifying their hashes.
     Bundle,
 }
@@ -481,6 +488,25 @@ fn run(cli: Cli, out: &mut Out) -> Result<(), Error> {
                     ErrorKind::Verification,
                     format!("{failed} of {} checks failed", checks.len()),
                 ));
+            }
+            Ok(())
+        }
+        Cmd::RenderBanner { rom, out: dir } => {
+            let v = johjoh_core::inspect::verify(&rom, &mut |e: Event| out.event(e), &cancel)?;
+            let b = johjoh_art::banner3d::build(&v)?;
+            std::fs::create_dir_all(&dir)
+                .map_err(|e| Error::new(ErrorKind::Io, format!("cannot create {}: {e}", dir.display())))?;
+            let key = v.game.key();
+            let cgfx = dir.join(format!("{key}-banner.cgfx"));
+            std::fs::write(&cgfx, &b.cgfx)
+                .map_err(|e| Error::new(ErrorKind::Io, format!("cannot write {}: {e}", cgfx.display())))?;
+            let sheet = dir.join(format!("{key}-banner-preview.png"));
+            johjoh_art::banner3d::preview::sheet(&b.scene, 10.0, 10.0, 4, 3).save_png(&sheet)?;
+            if out.json {
+                out.line(serde_json::json!({ "schema": SCHEMA, "type": "banner3d", "cgfx": cgfx, "bytes": b.cgfx.len(), "limit": johjoh_art::cgfx::CGFX_LIMIT, "preview": sheet }));
+            } else {
+                println!("{} ({} of {} bytes)
+{}", cgfx.display(), b.cgfx.len(), johjoh_art::cgfx::CGFX_LIMIT, sheet.display());
             }
             Ok(())
         }

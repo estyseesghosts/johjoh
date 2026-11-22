@@ -307,7 +307,7 @@ pub fn execute(
             let a = match req.art {
                 ArtMode::Programmer => art::programmer(bundle, rom.game)?,
                 ArtMode::Original => {
-                    ev(events, Some(rom.game), Stage::ComposeTitle, 0, None, "composing the title screen");
+                    ev(events, Some(rom.game), Stage::ComposeTitle, 0, None, "composing the title screen and its 3D banner");
                     art::original(rom, req.title_image.as_deref())?
                 }
             };
@@ -456,6 +456,7 @@ fn build_cia(
         rsf: &rsf,
         silence_wav: &wav,
         banner: &art.banner,
+        banner_cgfx: art.banner_cgfx.as_deref(),
         smdh: &art.smdh,
         version: g.cia_version,
     };

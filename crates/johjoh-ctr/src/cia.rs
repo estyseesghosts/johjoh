@@ -3,6 +3,7 @@
 //!
 //! ```text
 //! bannertool makebanner -i banner.png -a silence.wav -o banner.bnr
+//!     (or -ci banner.cgfx: an animated 3D banner, docs/19)
 //! makerom -f cia -o out.cia -target t -exefslogo -rsf forwarder.rsf
 //!         -elf forwarder.elf -banner banner.bnr -icon icon.smdh
 //!         -major M -minor N -micro P
@@ -26,6 +27,9 @@ pub struct ForwarderInputs<'a> {
     pub silence_wav: &'a Path,
     /// Exactly 256x128.
     pub banner: &'a Rgba8Image,
+    /// An animated 3D banner (CGFX); when present it is the banner and
+    /// `banner` is not used.
+    pub banner_cgfx: Option<&'a [u8]>,
     pub smdh: &'a [u8],
     pub version: [u8; 3],
 }
@@ -52,10 +56,19 @@ pub fn build(tools: &Tools, inputs: &ForwarderInputs, work: &Path, cancel: &Atom
     std::fs::copy(inputs.elf, work.join("forwarder.elf"))?;
     std::fs::copy(inputs.rsf, work.join("forwarder.rsf"))?;
     std::fs::copy(inputs.silence_wav, work.join("silence.wav"))?;
-    inputs.banner.save_png(&work.join("banner.png"))?;
     std::fs::write(work.join("icon.smdh"), inputs.smdh)?;
+    let image: [&str; 2] = match inputs.banner_cgfx {
+        Some(cgfx) => {
+            std::fs::write(work.join("banner.cgfx"), cgfx)?;
+            ["-ci", "banner.cgfx"]
+        }
+        None => {
+            inputs.banner.save_png(&work.join("banner.png"))?;
+            ["-i", "banner.png"]
+        }
+    };
 
-    let args: Vec<OsString> = ["makebanner", "-i", "banner.png", "-a", "silence.wav", "-o", "banner.bnr"].map(os).to_vec();
+    let args: Vec<OsString> = ["makebanner", image[0], image[1], "-a", "silence.wav", "-o", "banner.bnr"].map(os).to_vec();
     run(&tools.bannertool, &args, work, DEFAULT_TIMEOUT, cancel)?;
     let banner_bnr = std::fs::read(work.join("banner.bnr")).map_err(|e| CtrError::Tool {
         tool: "bannertool",

@@ -26,8 +26,10 @@ johjoh-build.json
 - **Game data:** the `.pak` Kohjoh/Sinjoh read, built from your ROM.
 - **Programs:** the matching `.3dsx` files.
 - **Forwarder CIA:** a HOME Menu shortcut that launches the `.3dsx` through
-  Luma3DS. With `--art original` its icon, localized title and static
-  title-screen banner come from your ROM. With `--art programmer` it uses
+  Luma3DS. With `--art original` its icon and localized title come from your
+  ROM, and its banner is an animated 3D scene: the title screen's Ho-Oh, Lugia
+  or Giratina, with its own model and idle animation, in front of the game's
+  logo (`docs/19`). With `--art programmer` it uses
   Kohjoh/Sinjoh's own art, and needs no ROM at all.
 
 The CIA only installs a shortcut. You need a 3DS running Luma3DS with
@@ -118,14 +120,16 @@ oracles.
   plus Ho-Oh, Lugia or Giratina, drawn by johjoh's CPU renderer
   (`johjoh render-title ROM --out DIR` shows every layer). It has not yet been
   compared against reference captures; see `docs/18`.
-- Animated 3D banners are a separate roadmap item (`docs/14`). The CIA banner
-  is static.
+- The 3D banners have not been tried on hardware yet. Only the Platinum
+  layout they build on has been (`docs/19`). The HOME Menu caches banners, so
+  delete an old forwarder before installing a new one. `johjoh render-banner
+  ROM --out DIR` writes the CGFX and a preview sheet.
 - Not yet hardware-verified for every game from the HOME Menu; see
   `docs/12-validation-test-matrix.md`.
 
 ## Docs
 
-Design notes live in `docs/` (`01`–`18`): architecture, ROM validation and
+Design notes live in `docs/` (`01`–`19`): architecture, ROM validation and
 PAK format, icons and SMDH, title-screen composition, CIA building, CLI
 contract, GUI, licensing, test matrix and roadmap.
 

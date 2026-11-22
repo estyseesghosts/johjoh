@@ -2,7 +2,9 @@
 //!
 //! Nothing here embeds or ships Nintendo assets; decoders take ROM bytes.
 
+pub mod banner3d;
 pub mod bg;
+pub mod cgfx;
 pub mod compose;
 pub mod draw;
 pub mod g3d;

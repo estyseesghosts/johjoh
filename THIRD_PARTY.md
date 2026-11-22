@@ -28,6 +28,14 @@ The Linux makerom and bannertool are built from the same commits by
 `tools/stage-tools-linux.sh`, with the C++ runtime linked statically
 (libstdc++ / libgcc, GCC Runtime Library Exception).
 
+## Ported into johjoh's own code
+
+| Component | Licence | Where |
+| --- | --- | --- |
+| [skyfloogle/pycgfx](https://github.com/skyfloogle/pycgfx) (`1f78850`): the CGFX object layout and serializer | **not yet declared**: pycgfx has no licence file; it must be cleared before a public release (`docs/19`) | `crates/johjoh-art/src/cgfx` |
+| pokeplatinum-3ds `tools/banner3d` (Sinjoh): NSBMD/NSBCA to banner scene | GPL-3.0 | `crates/johjoh-art/src/banner3d` |
+| [apicula](https://github.com/scurest/apicula): NitroSystem format knowledge only, via the above (no code) | n/a | `crates/johjoh-art/src/banner3d/nitro.rs` |
+
 ## Compiled into the desktop app
 
 | Component | Licence |

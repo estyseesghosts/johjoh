@@ -12,5 +12,6 @@ johjoh-profiles = { workspace = true }
 johjoh-rom = { workspace = true }
 thiserror = { workspace = true }
 png = { workspace = true }
+libm = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }

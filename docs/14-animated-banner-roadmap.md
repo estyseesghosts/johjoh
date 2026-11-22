@@ -1,5 +1,10 @@
 # Roadmap: animated upper-screen 3DS banners (after static v1)
 
+> **Status (2026-11-21):** R3 and R4 are implemented. Original art builds an
+> animated 3D CGFX banner from the ROM; see `docs/19-3d-banners.md`. R2 was
+> covered by the Platinum banner tested on hardware in pokeplatinum-3ds.
+> Static banners remain for `--title-image` and programmer art.
+
 ## Explicit distinction
 
 - **V1 output:** title frame is **fully composed from the user's ROM**, including a *still render* of original 3D Ho-Oh/Lugia/Giratina as appropriate; final 3DS HOME Menu banner is a **static raster banner** packaged with bannertool.
