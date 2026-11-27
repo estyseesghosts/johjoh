@@ -20,7 +20,7 @@ use johjoh_profiles::Game;
 use johjoh_rom::{nitrofs, VerifiedRom};
 
 use crate::art::{self, ForwarderArt};
-use crate::{App, ArtMode, BuildRequest, Cancel, Error, ErrorKind, Event, Events, Layout, PackageKind, Stage};
+use crate::{App, BuildRequest, Cancel, Error, ErrorKind, Event, Events, Stage};
 
 pub const BUILD_JSON: &str = "johjoh-build.json";
 
@@ -47,7 +47,6 @@ pub struct PlannedOutput {
 #[derive(Clone, Debug)]
 pub struct Plan {
     pub roms: Vec<VerifiedRom>,
-    pub games_without_rom: Vec<Game>,
     pub outputs: Vec<PlannedOutput>,
     pub destination: PathBuf,
 }
@@ -85,18 +84,31 @@ fn invalid(m: impl Into<String>) -> Error {
     Error::new(ErrorKind::InvalidArguments, m)
 }
 
-fn rel_paths(game: Game, layout: Layout) -> (String, String, String, String) {
+/// The SD-root tree Johjoh always installs. No other layout exists.
+fn rel_paths(game: Game) -> (String, String, String, String) {
     let p = game.profile();
-    let cia = match layout {
-        Layout::SdRoot => format!("cias/{}", p.cia_name),
-        Layout::Flat => p.cia_name.to_string(),
-    };
     (
         format!("{}/{}.pak", p.sd_data_dir, p.pak_stem),
         format!("{}/{}.manifest.json", p.sd_data_dir, p.pak_stem),
         format!("3ds/{}", p.app_3dsx_name),
-        cia,
+        format!("cias/{}", p.cia_name),
     )
+}
+
+/// Pure output plan: every game always gets PAK, manifest, freshly downloaded
+/// `.3dsx`, forwarder CIA, plus one shared build record. Kept independent of
+/// ROM verification so the completeness invariant is directly testable.
+fn plan_outputs(games: &[Game]) -> Vec<PlannedOutput> {
+    let mut outputs = Vec::new();
+    for &game in games {
+        let (pak, manifest, app, cia) = rel_paths(game);
+        outputs.push(PlannedOutput { path: pak, game: Some(game), kind: OutputKind::Pak, exists: false, estimated_size: None });
+        outputs.push(PlannedOutput { path: manifest, game: Some(game), kind: OutputKind::Manifest, exists: false, estimated_size: None });
+        outputs.push(PlannedOutput { path: app, game: Some(game), kind: OutputKind::App, exists: false, estimated_size: None });
+        outputs.push(PlannedOutput { path: cia, game: Some(game), kind: OutputKind::Cia, exists: false, estimated_size: None });
+    }
+    outputs.push(PlannedOutput { path: BUILD_JSON.into(), game: None, kind: OutputKind::BuildRecord, exists: false, estimated_size: None });
+    outputs
 }
 
 fn to_native(dest: &Path, rel: &str) -> PathBuf {
@@ -156,24 +168,11 @@ fn check_destination(dest: &Path) -> Result<(), Error> {
 
 /// Verify inputs and compute every output path, without writing anything.
 pub fn plan(req: &BuildRequest, events: &mut dyn Events, cancel: &Cancel) -> Result<Plan, Error> {
-    if req.roms.is_empty() && req.games_without_rom.is_empty() {
-        return Err(invalid("no ROM was given (a ROM-free build needs --game and programmer art)"));
+    if req.roms.is_empty() {
+        return Err(invalid("no ROM was given; Johjoh installs verified game ROMs"));
     }
-    if !req.games_without_rom.is_empty() {
-        if req.art != ArtMode::Programmer {
-            return Err(invalid(
-                "original artwork comes from your ROM: give the ROM, or choose programmer art for a ROM-free forwarder CIA",
-            ));
-        }
-        if req.kind != PackageKind::Cia {
-            return Err(invalid("without a ROM only a forwarder CIA can be built; game data needs your verified ROM"));
-        }
-    }
-    if req.title_image.is_some() && req.art != ArtMode::Original {
-        return Err(invalid("--title-image only applies to original artwork"));
-    }
-    if req.kind == PackageKind::Data && req.layout == Layout::Flat {
-        return Err(invalid("game data is laid out as an SD card tree"));
+    if req.roms.len() > 3 {
+        return Err(invalid("Johjoh accepts at most three ROMs"));
     }
     check_destination(&req.destination)?;
 
@@ -186,7 +185,7 @@ pub fn plan(req: &BuildRequest, events: &mut dyn Events, cancel: &Cancel) -> Res
         ev(events, Some(rom.game), Stage::VerifyRom, i as u64 + 1, Some(n), format!("{} · SHA-1 {}", rom.identity.label, rom.sha1_short()));
         roms.push(rom);
     }
-    let mut games: Vec<Game> = roms.iter().map(|r| r.game).chain(req.games_without_rom.iter().copied()).collect();
+    let mut games: Vec<Game> = roms.iter().map(|r| r.game).collect();
     games.sort();
     if games.windows(2).any(|w| w[0] == w[1]) {
         return Err(invalid("the same game was given twice"));
@@ -195,29 +194,17 @@ pub fn plan(req: &BuildRequest, events: &mut dyn Events, cancel: &Cancel) -> Res
     let dest = &req.destination;
     // Outputs must never alias a source ROM.
     let rom_paths: Vec<PathBuf> = roms.iter().filter_map(|r| r.path.canonicalize().ok()).collect();
-    let mut outputs = Vec::new();
-    let mut push = |path: String, game: Option<Game>, kind: OutputKind, size: Option<u64>| {
-        let native = to_native(dest, &path);
-        outputs.push(PlannedOutput { exists: native.exists() || is_link(&native), path, game, kind, estimated_size: size });
-    };
-    for rom in &roms {
-        let (pak, manifest, app, cia) = rel_paths(rom.game, req.layout);
-        if matches!(req.kind, PackageKind::Full | PackageKind::Data) {
-            push(pak, Some(rom.game), OutputKind::Pak, Some(rom.length));
-            push(manifest, Some(rom.game), OutputKind::Manifest, Some(64 << 10));
-        }
-        if req.kind == PackageKind::Full {
-            push(app, Some(rom.game), OutputKind::App, Some(6 << 20));
-        }
-        if matches!(req.kind, PackageKind::Full | PackageKind::Cia) {
-            push(cia, Some(rom.game), OutputKind::Cia, Some(512 << 10));
-        }
-    }
-    for &g in &req.games_without_rom {
-        push(rel_paths(g, req.layout).3, Some(g), OutputKind::Cia, Some(512 << 10));
-    }
-    if req.layout == Layout::SdRoot {
-        push(BUILD_JSON.into(), None, OutputKind::BuildRecord, Some(4 << 10));
+    let mut outputs = plan_outputs(&games);
+    for o in &mut outputs {
+        let native = to_native(dest, &o.path);
+        o.exists = native.exists() || is_link(&native);
+        o.estimated_size = match o.kind {
+            OutputKind::Pak => roms.iter().find(|r| Some(r.game) == o.game).map(|r| r.length),
+            OutputKind::Manifest => Some(64 << 10),
+            OutputKind::App => Some(6 << 20),
+            OutputKind::Cia => Some(512 << 10),
+            OutputKind::BuildRecord => Some(4 << 10),
+        };
     }
     for o in &outputs {
         let native = to_native(dest, &o.path);
@@ -241,7 +228,7 @@ pub fn plan(req: &BuildRequest, events: &mut dyn Events, cancel: &Cancel) -> Res
             return Err(Error::new(ErrorKind::DestinationConflict, format!("{} is a link; refusing", o.path)));
         }
     }
-    let plan = Plan { roms, games_without_rom: req.games_without_rom.clone(), outputs, destination: dest.clone() };
+    let plan = Plan { roms, outputs, destination: dest.clone() };
     if !req.overwrite_generated {
         let c = plan.conflicts();
         if !c.is_empty() {
@@ -249,7 +236,7 @@ pub fn plan(req: &BuildRequest, events: &mut dyn Events, cancel: &Cancel) -> Res
             return Err(Error::new(
                 ErrorKind::DestinationConflict,
                 format!(
-                    "these files already exist at the destination: {}. Re-run with --overwrite-generated (or tick \"Replace files johjoh made\"); johjoh only replaces a file when its contents differ, and never touches saves or other files",
+                    "these files already exist at the destination: {}. Johjoh will replace only files it made, never saves or unrelated files; choose Replace to continue",
                     list.join(", ")
                 ),
             ));
@@ -297,30 +284,19 @@ pub fn execute(
     let _guard = StagingGuard(staging.clone());
     let mut warnings = Vec::new();
 
-    // 1. Forwarder art first: it is the most likely failure, and cheap.
-    let needs_cia = plan.outputs.iter().any(|o| o.kind == OutputKind::Cia);
+    // 1. ROM-derived HOME Menu art first: it is the most likely failure, and cheap.
     let mut arts: BTreeMap<Game, ForwarderArt> = BTreeMap::new();
-    if needs_cia {
-        for rom in &plan.roms {
-            check_cancel(cancel)?;
-            ev(events, Some(rom.game), Stage::ReadBanner, 0, None, "reading the icon and titles");
-            let a = match req.art {
-                ArtMode::Programmer => art::programmer(bundle, rom.game)?,
-                ArtMode::Original => {
-                    ev(events, Some(rom.game), Stage::ComposeTitle, 0, None, "composing the title screen and its 3D banner");
-                    art::original(rom, req.title_image.as_deref())?
-                }
-            };
-            if a.origin == "user_override" {
-                warnings.push(format!("{}: the banner is your own --title-image, not the composed title screen", rom.game));
-            }
-            arts.insert(rom.game, a);
+    for rom in &plan.roms {
+        check_cancel(cancel)?;
+        ev(events, Some(rom.game), Stage::ReadBanner, 0, None, "reading the icon and titles");
+        ev(events, Some(rom.game), Stage::ComposeTitle, 0, None, "composing the title screen and its 3D banner");
+        let a = art::original(rom, req.title_image.as_deref())?;
+        if a.origin == "user_override" {
+            warnings.push(format!("{}: the banner is a developer-supplied image, not the composed title screen", rom.game));
         }
-        for &g in &plan.games_without_rom {
-            arts.insert(g, art::programmer(bundle, g)?);
-        }
+        arts.insert(rom.game, a);
     }
-    let tools = if needs_cia { Some(Tools::from_bundle(bundle)?) } else { None };
+    let tools = Tools::from_bundle(bundle)?;
 
     let mut staged: Vec<(PlannedOutput, PathBuf)> = Vec::new();
     let stage_path = |rel: &str| -> Result<PathBuf, Error> {
@@ -360,7 +336,7 @@ pub fn execute(
             OutputKind::Cia => {
                 let g = game.unwrap();
                 let a = &arts[&g];
-                build_cia(bundle, tools.as_ref().unwrap(), g, a, &staging, &target, events, cancel)?;
+                build_cia(bundle, &tools, g, a, &staging, &target, events, cancel)?;
             }
             OutputKind::BuildRecord => continue, // written after everything else
         }
@@ -378,7 +354,7 @@ pub fn execute(
     }
     if let Some(o) = plan.outputs.iter().find(|o| o.kind == OutputKind::BuildRecord) {
         let target = stage_path(&o.path)?;
-        let text = build_record(req, plan, bundle, apps, &arts, &outputs, &to_native(dest, BUILD_JSON));
+        let text = build_record(plan, bundle, apps, &arts, &outputs, &to_native(dest, BUILD_JSON))?;
         fs::write(&target, text)?;
         outputs.push(WrittenOutput { path: o.path.clone(), game: None, kind: o.kind, sha256: sha256_file(&target)?, size: fs::metadata(&target)?.len() });
         staged.push((o.clone(), target));
@@ -470,31 +446,28 @@ fn build_cia(
 }
 
 fn build_record(
-    req: &BuildRequest,
     plan: &Plan,
     bundle: &Bundle,
     apps: &BTreeMap<Game, App>,
     arts: &BTreeMap<Game, ForwarderArt>,
     outputs: &[WrittenOutput],
     existing: &Path,
-) -> String {
+) -> Result<String, Error> {
     use serde_json::{json, Map, Value};
-    // Merge with a previous johjoh record so building games one at a time
-    // into the same SD card keeps every game's entry.
+    // Merge with a previous johjoh record so a later install into the same
+    // SD card keeps every game's entry. Partial builds no longer exist, but
+    // earlier Johjoh output must survive.
     let mut games: Map<String, Value> = fs::read_to_string(existing)
         .ok()
         .and_then(|t| serde_json::from_str::<Value>(&t).ok())
         .filter(|v| v.get("johjoh_build").is_some())
         .and_then(|v| v.get("games").and_then(|g| g.as_object().cloned()))
         .unwrap_or_default();
-    let all_games: Vec<Game> = plan.roms.iter().map(|r| r.game).chain(plan.games_without_rom.iter().copied()).collect();
-    for g in all_games {
-        let rom = plan.roms.iter().find(|r| r.game == g);
-        let gb = bundle.game(g).ok();
-        // Keep earlier outputs this run did not rewrite (e.g. a data-only
-        // rebuild must not forget the CIA already on the card). Each output
-        // carries its own provenance because a game's outputs can come from
-        // different runs.
+    for rom in &plan.roms {
+        let g = rom.game;
+        let gb = bundle.game(g)?;
+        let app = apps.get(&g).expect("every planned app has fresh release provenance");
+        // Keep earlier outputs this run did not rewrite.
         let mut outs: Map<String, Value> = games
             .get(g.key())
             .and_then(|v| v.get("outputs"))
@@ -504,8 +477,8 @@ fn build_record(
             let mut entry = json!({
                 "sha256": o.sha256,
                 "size": o.size,
-                "rom_sha1": rom.map(|r| r.sha1_hex()),
-                "port_version": apps.get(&g).map(|a| a.version.clone()).or_else(|| gb.map(|b| b.port_version.clone())),
+                "rom_sha1": rom.sha1_hex(),
+                "port_version": app.version,
             });
             if o.kind == OutputKind::Cia {
                 entry["art"] = json!(arts.get(&g).map(|a| a.origin));
@@ -515,19 +488,22 @@ fn build_record(
         games.insert(
             g.key().into(),
             json!({
-                "rom_sha1": rom.map(|r| r.sha1_hex()),
-                "rom": rom.map(|r| r.identity.label),
-                "kind": req.kind,
+                "rom_sha1": rom.sha1_hex(),
+                "rom": rom.identity.label,
                 "art": arts.get(&g).map(|a| a.origin),
-                "port_version": apps.get(&g).map(|a| a.version.clone()).or_else(|| gb.map(|b| b.port_version.clone())),
-                "port_commit": gb.map(|b| b.source_commit.clone()),
-                "app_3dsx_sha256": apps.get(&g).map(|a| a.sha256.clone()).or_else(|| gb.map(|b| b.app_3dsx.sha256.clone())),
-                "app_source": apps.get(&g).map(|a| match &a.origin {
-                    crate::AppOrigin::Latest { repo, tag, url, digest_source } => json!({"kind": a.origin.record(), "repo": repo, "tag": tag, "url": url, "digest_source": digest_source}),
-                    o => json!({"kind": o.record()}),
+                "port_version": app.version,
+                "app_3dsx_sha256": app.sha256,
+                "app_source": json!({
+                    "kind": app.origin.record(),
+                    "repo": app.origin.repo,
+                    "tag": app.origin.tag,
+                    "url": app.origin.url,
+                    "digest_source": app.origin.digest_source,
                 }),
-                "forwarder_elf_sha256": gb.map(|b| b.forwarder_elf.sha256.clone()),
-                "cia_version": gb.map(|b| b.cia_version),
+                "forwarder_elf_sha256": gb.forwarder_elf.sha256,
+                "forwarder_version": gb.forwarder_version,
+                "forwarder_source_commit": gb.forwarder_source_commit,
+                "cia_version": gb.cia_version,
                 "pak_build_id": g.profile().pak_build_id,
                 "outputs": outs,
             }),
@@ -541,7 +517,7 @@ fn build_record(
         "tools": tools.map(|t| json!({ "makerom": t.makerom.version, "bannertool": t.bannertool.version })),
         "games": games,
     });
-    serde_json::to_string_pretty(&v).unwrap() + "\n"
+    Ok(serde_json::to_string_pretty(&v).unwrap() + "\n")
 }
 
 /// Move staged files into place with a journal; roll back on failure.
@@ -629,13 +605,14 @@ fn commit(
     }
 }
 
-/// Verify every bundled file (tools, forwarders, apps, art) against its hash.
+/// Verify every bundled file (tools, forwarders, banner audio) against its
+/// hash. Runtime `.3dsx` files are deliberately not bundled any more.
 pub fn verify_tools(bundle: &Bundle) -> Result<(), Error> {
     Tools::from_bundle(bundle)?;
     bundle.verified_ref(&bundle.manifest.banner.silence_wav)?;
     for g in Game::ALL {
         let b = bundle.game(g)?;
-        for r in [&b.forwarder_elf, &b.forwarder_rsf, &b.app_3dsx, &b.generic_icon, &b.generic_banner] {
+        for r in [&b.forwarder_elf, &b.forwarder_rsf] {
             bundle.verified_ref(r)?;
         }
     }
@@ -649,16 +626,10 @@ pub fn build(req: &BuildRequest, events: &mut dyn Events, cancel: &Cancel) -> Re
         return Ok((plan, None));
     }
     let bundle = crate::load_bundle()?;
-    let apps = crate::release::resolve_apps(req, &plan, &bundle, events, cancel)?;
+    let apps = crate::release::resolve_apps(&plan, events, cancel)?;
     let mut report = execute(req, &plan, &bundle, &apps, events, cancel)?;
-    for a in apps.values().filter(|a| a.origin != crate::AppOrigin::Bundled) {
-        report.warnings.push(format!(
-            "{}: {} is from {} {}",
-            a.game.key(),
-            a.game.profile().app_3dsx_name,
-            a.origin.record(),
-            a.version
-        ));
+    for a in apps.values() {
+        report.warnings.push(crate::release::describe(a));
     }
     Ok((plan, Some(report)))
 }
@@ -680,6 +651,52 @@ mod tests {
 
     fn output(rel: &str) -> PlannedOutput {
         PlannedOutput { path: rel.to_string(), game: None, kind: OutputKind::Pak, exists: true, estimated_size: None }
+    }
+
+    #[test]
+    fn a_build_without_a_rom_is_refused() {
+        let dest = temp_dir();
+        let req = BuildRequest {
+            roms: Vec::new(),
+            destination: dest.clone(),
+            overwrite_generated: false,
+            title_image: None,
+            dry_run: true,
+        };
+        let e = plan(&req, &mut |_: Event| {}, &Cancel::default()).unwrap_err();
+        assert_eq!(e.kind, ErrorKind::InvalidArguments);
+        let _ = fs::remove_dir_all(&dest);
+    }
+
+    #[test]
+    fn more_than_three_roms_are_refused() {
+        let dest = temp_dir();
+        let req = BuildRequest {
+            roms: vec![PathBuf::from("a.nds"), PathBuf::from("b.nds"), PathBuf::from("c.nds"), PathBuf::from("d.nds")],
+            destination: dest.clone(),
+            overwrite_generated: false,
+            title_image: None,
+            dry_run: true,
+        };
+        let e = plan(&req, &mut |_: Event| {}, &Cancel::default()).unwrap_err();
+        assert_eq!(e.kind, ErrorKind::InvalidArguments);
+        let _ = fs::remove_dir_all(&dest);
+    }
+
+    #[test]
+    fn every_normal_plan_is_complete_and_never_partial() {
+        for count in 1..=3 {
+            let games = &Game::ALL[..count];
+            let outputs = plan_outputs(games);
+            // PAK + manifest + app + CIA per game, plus one build record.
+            assert_eq!(outputs.len(), count * 4 + 1);
+            for g in games {
+                let kinds: Vec<OutputKind> = outputs.iter().filter(|o| o.game == Some(*g)).map(|o| o.kind).collect();
+                assert_eq!(kinds, vec![OutputKind::Pak, OutputKind::Manifest, OutputKind::App, OutputKind::Cia]);
+            }
+            assert_eq!(outputs.iter().filter(|o| o.kind == OutputKind::BuildRecord).count(), 1);
+            assert!(outputs.iter().all(|o| o.path.starts_with("3ds/") || o.path.starts_with("cias/") || o.path == BUILD_JSON));
+        }
     }
 
     #[test]

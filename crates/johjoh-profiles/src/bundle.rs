@@ -63,13 +63,12 @@ pub struct PlatformTools {
 
 #[derive(Clone, Debug, Deserialize)]
 pub struct GameBundle {
-    pub port_version: String,
-    pub source_commit: String,
+    /// Version/commit of the bundled *forwarder template*, not of the
+    /// downloadable runtime (which is always fetched fresh from GitHub).
+    pub forwarder_version: String,
+    pub forwarder_source_commit: String,
     pub forwarder_elf: FileRef,
     pub forwarder_rsf: FileRef,
-    pub app_3dsx: FileRef,
-    pub generic_icon: FileRef,
-    pub generic_banner: FileRef,
     /// CIA version (major, minor, micro) of the packaged forwarder release.
     pub cia_version: [u8; 3],
 }

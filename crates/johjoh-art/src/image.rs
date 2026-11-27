@@ -126,6 +126,28 @@ impl Rgba8Image {
 mod tests {
     use super::*;
 
+    /// The GUI scales the DS banner icon by an exact factor of two. Every
+    /// source pixel must become a 2x2 block with no filtering at any edge.
+    #[test]
+    fn synthetic_32x32_icon_scales_to_exact_2x2_blocks() {
+        let mut src = Rgba8Image::new(32, 32);
+        for y in 0..32u32 {
+            for x in 0..32u32 {
+                src.put(x, y, [(x * 7) as u8, (y * 11) as u8, (x ^ y) as u8, 255]);
+            }
+        }
+        let big = src.resize_nearest(64, 64);
+        assert_eq!((big.width, big.height), (64, 64));
+        for y in 0..64u32 {
+            for x in 0..64u32 {
+                assert_eq!(big.get(x, y), src.get(x / 2, y / 2), "at ({x},{y})");
+            }
+        }
+        // Edges must not be blended with a neighbour or with transparency.
+        assert_eq!(big.get(0, 0), src.get(0, 0));
+        assert_eq!(big.get(63, 63), src.get(31, 31));
+    }
+
     #[test]
     fn png_roundtrip_and_nearest() {
         let mut img = Rgba8Image::new(2, 2);

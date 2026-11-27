@@ -1,5 +1,8 @@
-//! The single code path both front ends use (docs/02). No GUI or terminal
-//! code here: results and progress are plain data.
+//! The single code path both front ends use (docs/02, docs/20). No GUI or
+//! terminal code here: results and progress are plain data.
+//!
+//! Johjoh installs one complete, verified package for one to three ROMs. The
+//! only product decisions left are the ROMs and the destination.
 
 pub mod art;
 pub mod build;
@@ -7,61 +10,25 @@ pub mod inspect;
 pub mod release;
 pub mod verify;
 
-use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 pub use johjoh_profiles::{Game, GameProfile};
-pub use release::{App, AppOrigin, ReleasePolicy};
+pub use release::App;
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize)]
-#[serde(rename_all = "lowercase")]
-pub enum ArtMode {
-    /// Icon, localized titles and composed title art from the user's ROM.
-    Original,
-    /// The ports' own programmer art (no ROM needed for a CIA alone).
-    Programmer,
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize)]
-#[serde(rename_all = "lowercase")]
-pub enum PackageKind {
-    /// `.pak` + manifest + `.3dsx` + forwarder CIA.
-    Full,
-    /// `.pak` + manifest only.
-    Data,
-    /// Forwarder CIA only.
-    Cia,
-}
-
-/// Where outputs go under the destination.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum Layout {
-    /// SD-card tree: `3ds/...`, `cias/...`, `johjoh-build.json`.
-    SdRoot,
-    /// Just the CIA(s) directly in the destination (`johjoh forwarder`).
-    Flat,
-}
-
+/// Inputs to one install operation (docs/20).
 #[derive(Clone, Debug)]
 pub struct BuildRequest {
+    /// One to three verified `.nds` ROMs; every one is installed.
     pub roms: Vec<PathBuf>,
-    /// Games to build a ROM-free programmer-art CIA for.
-    pub games_without_rom: Vec<Game>,
-    pub art: ArtMode,
-    pub kind: PackageKind,
-    pub layout: Layout,
+    /// The chosen SD-card root or folder. Always the SD-root tree.
     pub destination: PathBuf,
-    /// Replace files johjoh generated (never saves or unrelated files).
+    /// Replace differing Johjoh-owned files (never saves or unrelated files).
     pub overwrite_generated: bool,
-    /// Explicit user-supplied title image (advanced override).
+    /// Developer-only CLI diagnostic. Never exposed by the GUI.
     pub title_image: Option<PathBuf>,
-    /// Which `.3dsx` each game uses: the bundled copy (default), the newest
-    /// stable release, or a local file named in `app_3dsx_overrides`.
-    pub port_release: ReleasePolicy,
-    /// Per-game local `.3dsx` override; wins over `port_release`.
-    pub app_3dsx_overrides: BTreeMap<Game, PathBuf>,
+    /// Show the plan and write nothing.
     pub dry_run: bool,
 }
 

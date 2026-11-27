@@ -1,6 +1,7 @@
 //! `johjoh inspect`: read-only identification and metadata (docs/04 step 10).
 
 use johjoh_art::nds_banner::{normalize_title, NdsBanner, DS_LANGUAGES};
+use johjoh_art::Rgba8Image;
 use johjoh_profiles::Game;
 use johjoh_rom::{nitrofs, VerifiedRom};
 
@@ -32,6 +33,11 @@ pub struct Inspection {
     pub pak_build_id: &'static str,
     pub title_archive_members: Option<usize>,
     pub publisher: &'static str,
+    /// The authentic 32x32 ROM banner icon, kept in process memory only.
+    /// Never serialized: `johjoh inspect --json` must not leak 4096 bytes of
+    /// ROM-derived pixels.
+    #[serde(skip_serializing)]
+    pub icon: Option<Rgba8Image>,
 }
 
 pub fn verify(path: &std::path::Path, events: &mut dyn Events, cancel: &Cancel) -> Result<VerifiedRom, Error> {
@@ -50,8 +56,9 @@ pub fn describe(rom: &VerifiedRom) -> Result<Inspection, Error> {
     let mut f = rom.open()?;
     let fs_ = nitrofs::parse(&mut f, &rom.header, rom.length, rom.profile.nitrofs)?;
     let s = fs_.summary();
-    let (banner_version, titles, banner_error) = match NdsBanner::read_from_rom(rom) {
+    let (banner_version, titles, banner_error, icon) = match NdsBanner::read_from_rom(rom) {
         Ok(b) => {
+            let icon = Some(b.icon_rgba());
             let titles = b
                 .titles
                 .iter()
@@ -63,9 +70,9 @@ pub fn describe(rom: &VerifiedRom) -> Result<Inspection, Error> {
                     })
                 })
                 .collect();
-            (Some(b.version), titles, None)
+            (Some(b.version), titles, None, icon)
         }
-        Err(e) => (None, Vec::new(), Some(e.to_string())),
+        Err(e) => (None, Vec::new(), Some(e.to_string()), None),
     };
     let members = johjoh_art::scene::inventory(rom).ok().map(|m| m.len());
     Ok(Inspection {
@@ -86,5 +93,44 @@ pub fn describe(rom: &VerifiedRom) -> Result<Inspection, Error> {
         pak_build_id: rom.profile.pak_build_id,
         title_archive_members: members,
         publisher: rom.profile.original_publisher,
+        icon,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn inspection(icon: Option<Rgba8Image>) -> Inspection {
+        Inspection {
+            game: Game::HeartGold,
+            rom: "test",
+            revision: 0,
+            sha1: "00".into(),
+            size: 0,
+            header_title: "test".into(),
+            game_code: None,
+            maker_code: "00".to_string(),
+            banner_version: Some(1),
+            titles: Vec::new(),
+            banner_error: None,
+            pak_files: 0,
+            pak_overlays: 0,
+            pak_bytes: 0,
+            pak_build_id: "test",
+            title_archive_members: None,
+            publisher: "test",
+            icon,
+        }
+    }
+
+    #[test]
+    fn icon_is_never_serialized() {
+        let mut image = Rgba8Image::new(32, 32);
+        image.put(0, 0, [1, 2, 3, 4]);
+        let json = serde_json::to_string(&inspection(Some(image))).unwrap();
+        assert!(!json.contains("icon"), "{json}");
+        assert!(!json.contains("\"pixels\""), "{json}");
+        assert!(serde_json::to_string(&inspection(None)).is_ok());
+    }
 }

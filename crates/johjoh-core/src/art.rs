@@ -3,12 +3,11 @@
 use johjoh_art::nds_banner::{normalize_title, NdsBanner};
 use johjoh_art::scene::{ArtOrigin, RomTitleComposer, TitleComposer, UserImageComposer};
 use johjoh_art::Rgba8Image;
-use johjoh_ctr::smdh::{bannertool_small_from_large, fit, Smdh, SmdhTitle, LONG_UNITS, SHORT_UNITS};
-use johjoh_profiles::bundle::Bundle;
+use johjoh_ctr::smdh::{fit, Smdh, SmdhTitle, LONG_UNITS, SHORT_UNITS};
 use johjoh_profiles::{Game, GameProfile};
 use johjoh_rom::VerifiedRom;
 
-use crate::{Error, ErrorKind};
+use crate::Error;
 
 /// Background behind transparent NDS icon pixels (RGB565 has no alpha).
 /// White matches how the 3DS presents DS-title icons on HOME Menu.
@@ -24,28 +23,6 @@ pub struct ForwarderArt {
     pub short_title: String,
     pub long_title: String,
     pub publisher: String,
-}
-
-/// Programmer art: the ports' own icon/banner and labels. No ROM involved.
-pub fn programmer(bundle: &Bundle, game: Game) -> Result<ForwarderArt, Error> {
-    let p = game.profile();
-    let g = bundle.game(game)?;
-    let large = Rgba8Image::load_png(&bundle.verified_ref(&g.generic_icon)?)?;
-    let banner = Rgba8Image::load_png(&bundle.verified_ref(&g.generic_banner)?)?;
-    if (large.width, large.height) != (48, 48) || (banner.width, banner.height) != (256, 128) {
-        return Err(Error::new(ErrorKind::MissingBundle, format!("the bundled programmer art for {game} has the wrong size")));
-    }
-    let small = bannertool_small_from_large(&large);
-    let smdh = Smdh::uniform(p.generic_short_title, p.generic_long_title, p.generic_publisher, &small, &large)?;
-    Ok(ForwarderArt {
-        smdh: smdh.to_bytes(),
-        banner,
-        banner_cgfx: None,
-        origin: "programmer",
-        short_title: p.generic_short_title.into(),
-        long_title: p.generic_long_title.into(),
-        publisher: p.generic_publisher.into(),
-    })
 }
 
 /// SMDH slot -> DS banner language index (docs/04 step 8). DS has JP, EN,

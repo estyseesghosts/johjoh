@@ -43,9 +43,7 @@ pub enum ReleaseError {
     Network(String),
     #[error("GitHub has no published stable release for {repo}")]
     NoRelease { repo: String },
-    #[error(
-        "GitHub's rate limit was reached for {repo}; try again after {reset}, or download the release from https://github.com/{repo}/releases and pass --app-3dsx"
-    )]
+    #[error("GitHub's rate limit was reached for {repo}; try again after {reset}")]
     RateLimited { repo: String, reset: String },
     #[error("GitHub returned HTTP {status} for {url}")]
     Http { status: u16, url: String },
@@ -67,7 +65,7 @@ pub enum ReleaseError {
     Not3dsx { asset: String },
     #[error("{asset} is not a zip archive")]
     NotZip { asset: String },
-    #[error("{asset} is not in the offline cache; reconnect to download it, or pass --app-3dsx")]
+    #[error("{asset} is not in the offline cache; reconnect to download it")]
     OfflineMiss { asset: String },
     #[error("the cached copy of {asset} is damaged; reconnect to download it again")]
     CacheDamaged { asset: String },

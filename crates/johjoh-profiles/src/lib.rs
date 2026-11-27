@@ -133,10 +133,6 @@ pub struct GameProfile {
     pub cia_name: &'static str,
     pub unique_id: u32,
     pub product_code: &'static str,
-    /// Programmer-art SMDH strings, exactly as the ports' recipes pass them.
-    pub generic_short_title: &'static str,
-    pub generic_long_title: &'static str,
-    pub generic_publisher: &'static str,
     /// Publisher shown for original-art SMDH of the verified US ROMs (docs/04).
     pub original_publisher: &'static str,
 }
@@ -194,9 +190,6 @@ pub static HEARTGOLD: GameProfile = GameProfile {
     cia_name: "kohjoh-gold.cia",
     unique_id: 0xD7101,
     product_code: "CTR-H-KJGH",
-    generic_short_title: "kohjoh gold",
-    generic_long_title: "kohjoh gold",
-    generic_publisher: "kohjoh",
     original_publisher: "Nintendo",
 };
 
@@ -219,9 +212,6 @@ pub static SOULSILVER: GameProfile = GameProfile {
     cia_name: "kohjoh-silver.cia",
     unique_id: 0xD7102,
     product_code: "CTR-H-KJSH",
-    generic_short_title: "kohjoh silver",
-    generic_long_title: "kohjoh silver",
-    generic_publisher: "kohjoh",
     original_publisher: "Nintendo",
 };
 
@@ -251,9 +241,6 @@ pub static PLATINUM: GameProfile = GameProfile {
     cia_name: "sinjoh-platinum.cia",
     unique_id: 0xD7103,
     product_code: "CTR-H-SNJH",
-    generic_short_title: "Sinjoh Platinum",
-    generic_long_title: "Sinjoh Platinum",
-    generic_publisher: "sinjoh",
     original_publisher: "Nintendo",
 };
 

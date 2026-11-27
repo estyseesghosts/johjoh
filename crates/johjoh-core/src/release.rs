@@ -1,51 +1,31 @@
-//! Choosing the `.3dsx` johjoh stages for the SD card.
+//! The runtime `.3dsx` is *always* the current stable release, fetched fresh.
 //!
-//! The default stays the copy johjoh ships with: no network, no surprise.
-//! `ReleasePolicy::Latest` opts into the newest stable Kohjoh/Sinjoh release,
-//! downloaded once, verified against the digest the release publishes, and
-//! reused from the per-user cache. A local file always wins over both.
+//! There is no bundled build, no local override and no offline path on the
+//! install flow (docs/20). The per-user cache exists only for the standalone
+//! `johjoh release fetch` diagnostic; `fetch_app` below passes `refresh: true,
+//! offline: false` so every install contacts GitHub and downloads the asset,
+//! verifying size, 3DSX magic and digest before the cached copy is replaced.
 
 use std::collections::BTreeMap;
-use std::fs;
-use std::path::{Path, PathBuf};
 
-use johjoh_profiles::bundle::{sha256_file, Bundle};
 use johjoh_profiles::Game;
 use johjoh_release::{Client, DigestSource, Options};
 
 use crate::build::{check_cancel, ev, OutputKind, Plan};
-use crate::{BuildRequest, Cancel, Error, ErrorKind, Event, Events, Stage};
+use crate::{Cancel, Error, ErrorKind, Event, Events, Stage};
 
-/// Where johjoh gets each game's `.3dsx`.
-#[derive(Clone, Debug, Default, Eq, PartialEq)]
-pub enum ReleasePolicy {
-    /// The copy johjoh ships with (default; no network).
-    #[default]
-    Bundled,
-    /// The newest stable Kohjoh/Sinjoh release, verified and cached.
-    Latest {
-        /// Ignore a valid cached copy and download again.
-        refresh: bool,
-        /// Never make a network request; use only the cache.
-        offline: bool,
-    },
-}
-
-/// Provenance of one staged `.3dsx`, recorded in `johjoh-build.json`.
+/// Provenance of a freshly downloaded `.3dsx`, recorded in `johjoh-build.json`.
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub enum AppOrigin {
-    Bundled,
-    Local,
-    Latest { repo: String, tag: String, url: String, digest_source: DigestSource },
+pub struct AppOrigin {
+    pub repo: String,
+    pub tag: String,
+    pub url: String,
+    pub digest_source: DigestSource,
 }
 
 impl AppOrigin {
     pub fn record(&self) -> &'static str {
-        match self {
-            AppOrigin::Bundled => "bundled",
-            AppOrigin::Local => "local",
-            AppOrigin::Latest { .. } => "latest-release",
-        }
+        "latest-release"
     }
 }
 
@@ -53,19 +33,16 @@ impl AppOrigin {
 #[derive(Clone, Debug)]
 pub struct App {
     pub game: Game,
-    pub path: PathBuf,
+    pub path: std::path::PathBuf,
     pub sha256: String,
     pub size: u64,
     pub version: String,
     pub origin: AppOrigin,
-    pub cached: bool,
 }
 
 /// Resolve the `.3dsx` for every game the plan stages an app for.
 pub fn resolve_apps(
-    req: &BuildRequest,
     plan: &Plan,
-    bundle: &Bundle,
     events: &mut dyn Events,
     cancel: &Cancel,
 ) -> Result<BTreeMap<Game, App>, Error> {
@@ -86,102 +63,66 @@ pub fn resolve_apps(
             Stage::FetchRelease,
             i as u64,
             Some(games.len() as u64),
-            format!("{} · {}", game, game.profile().app_3dsx_name),
+            format!("downloading the latest runtime for {}", game.profile().app_3dsx_name),
         );
-        out.insert(*game, resolve_app(req, *game, bundle, events, cancel)?);
+        out.insert(*game, resolve_app(*game, events, cancel)?);
     }
     Ok(out)
 }
 
-fn resolve_app(
-    req: &BuildRequest,
-    game: Game,
-    bundle: &Bundle,
-    events: &mut dyn Events,
-    cancel: &Cancel,
-) -> Result<App, Error> {
-    if let Some(path) = req.app_3dsx_overrides.get(&game) {
-        return local_app(game, path);
-    }
-    match req.port_release {
-        ReleasePolicy::Bundled => {
-            let g = bundle.game(game)?;
-            let path = bundle.verified_ref(&g.app_3dsx)?;
-            let size = fs::metadata(&path)?.len();
-            Ok(App {
-                game,
-                path,
-                sha256: g.app_3dsx.sha256.clone(),
-                size,
-                version: g.port_version.clone(),
-                origin: AppOrigin::Bundled,
-                cached: false,
-            })
+fn resolve_app(game: Game, events: &mut dyn Events, cancel: &Cancel) -> Result<App, Error> {
+    let client = Client::new()?;
+    let opts = Options { refresh: true, offline: false };
+    let mut last_pct = u64::MAX;
+    let mut progress = |done: u64, total: Option<u64>| {
+        if let Some(t) = total.filter(|t| *t > 0) {
+            let pct = (done * 100 / t).min(100);
+            if pct != last_pct {
+                last_pct = pct;
+                events.emit(Event {
+                    game: Some(game),
+                    stage: Stage::FetchRelease,
+                    done,
+                    total: Some(t),
+                    note: String::new(),
+                });
+            }
         }
-        ReleasePolicy::Latest { refresh, offline } => {
-            let client = Client::new()?;
-            let opts = Options { refresh, offline };
-            let mut last_pct = 0u64;
-            let mut progress = |done: u64, total: Option<u64>| {
-                if let Some(t) = total.filter(|t| *t > 0) {
-                    let pct = (done * 100 / t).min(100);
-                    if pct != last_pct {
-                        last_pct = pct;
-                        events.emit(Event {
-                            game: Some(game),
-                            stage: Stage::FetchRelease,
-                            done,
-                            total: Some(t),
-                            note: String::new(),
-                        });
-                    }
-                }
-                !cancel.is_cancelled()
-            };
-            let fetched = client.fetch_app(game, &opts, &mut progress)?;
-            let version = fetched.version().to_string();
-            Ok(App {
-                game,
-                path: fetched.path,
-                sha256: fetched.sha256,
-                size: fetched.size,
-                version,
-                origin: AppOrigin::Latest {
-                    repo: fetched.repo,
-                    tag: fetched.tag,
-                    url: fetched.url,
-                    digest_source: fetched.digest_source,
-                },
-                cached: fetched.cached,
-            })
+        !cancel.is_cancelled()
+    };
+    let fetched = client.fetch_app(game, &opts, &mut progress).map_err(|e| {
+        // A cancelled download is a cancellation, not a network error.
+        if cancel.is_cancelled() {
+            Error::new(ErrorKind::Cancelled, e.to_string())
+        } else {
+            e.into()
         }
-    }
-}
-
-fn local_app(game: Game, path: &Path) -> Result<App, Error> {
-    if !path.is_file() {
-        return Err(Error::new(
-            ErrorKind::InvalidArguments,
-            format!("the .3dsx for {game} was not found: {}", path.display()),
-        ));
-    }
-    if !johjoh_release::is_3dsx(path)? {
-        return Err(Error::new(
-            ErrorKind::InvalidArguments,
-            format!("{} is not a 3DSX program", path.display()),
-        ));
-    }
-    let name = path
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_else(|| "local".into());
+    })?;
+    let version = fetched.version().to_string();
     Ok(App {
         game,
-        path: path.to_path_buf(),
-        sha256: sha256_file(path)?,
-        size: fs::metadata(path)?.len(),
-        version: format!("local ({name})"),
-        origin: AppOrigin::Local,
-        cached: false,
+        path: fetched.path,
+        sha256: fetched.sha256,
+        size: fetched.size,
+        version,
+        origin: AppOrigin {
+            repo: fetched.repo,
+            tag: fetched.tag,
+            url: fetched.url,
+            digest_source: fetched.digest_source,
+        },
     })
+}
+
+/// Diagnostic: report what the release subsystem thinks is current, without
+/// installing. Kept out of the appliance workflow on purpose.
+pub fn describe(app: &App) -> String {
+    format!(
+        "{} {} from {} {} ({})",
+        app.game.profile().app_3dsx_name,
+        app.version,
+        app.origin.repo,
+        app.origin.tag,
+        app.origin.digest_source.label()
+    )
 }
