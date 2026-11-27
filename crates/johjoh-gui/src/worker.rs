@@ -33,14 +33,16 @@ where
     let (tx, rx) = sync_channel::<Msg<T>>(32);
     let cancel = Cancel::default();
     let token = cancel.clone();
-    let spawned = std::thread::Builder::new().name(format!("johjoh-{name}")).spawn(move || {
-        let progress = tx.clone();
-        let mut events = move |e: Event| {
-            let _ = progress.try_send(Msg::Progress(e));
-        };
-        let result = work(&mut events, &token);
-        let _ = tx.send(Msg::Done(result));
-    });
+    let spawned = std::thread::Builder::new()
+        .name(format!("johjoh-{name}"))
+        .spawn(move || {
+            let progress = tx.clone();
+            let mut events = move |e: Event| {
+                let _ = progress.try_send(Msg::Progress(e));
+            };
+            let result = work(&mut events, &token);
+            let _ = tx.send(Msg::Done(result));
+        });
     if spawned.is_err() {
         // Could not start a thread: report it like a crashed worker.
         let (tx, rx2) = sync_channel(1);
@@ -58,7 +60,9 @@ fn pump<V: 'static, T: Send + 'static>(
     apply: impl Fn(&mut V, Msg<T>, &mut Context<V>) + 'static,
 ) {
     cx.spawn(async move |this, cx| loop {
-        cx.background_executor().timer(Duration::from_millis(50)).await;
+        cx.background_executor()
+            .timer(Duration::from_millis(50))
+            .await;
         let mut latest: Option<Event> = None;
         let mut end: Option<Msg<T>> = None;
         loop {

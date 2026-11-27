@@ -5,20 +5,108 @@
 //! card. The scaling row shares that parent's left edge; the status strip
 //! spans the full body inside the 18 px inset.
 
-use gpui::{div, prelude::*, px, AnyElement, Context, ExternalPaths, SharedString, Window};
+use std::cell::Cell;
+use std::rc::Rc;
+
+use gpui::{
+    div, prelude::*, px, AnyElement, Context, ExternalPaths, MouseButton, SharedString, Window,
+};
 use johjoh_core::FieldScaleChoice;
-use silvestris::controls::{Button, ButtonStyle, ControlSize, Segment, SegmentMode, SegmentedControl};
+use silvestris::controls::{
+    tooltip, Button, ButtonStyle, ControlSize, Segment, SegmentMode, SegmentedControl,
+};
 use silvestris::convert::hsla;
 use silvestris::ActiveTheme;
 
-use crate::app::{self, Johjoh, Outcome, RomState, MAX_ROMS};
-use crate::artwork::{self, layout, BrushedMetalSurface, CartState, ConnectorState};
+use crate::app::{self, Johjoh, Outcome, RomState, ScalePresentation, MAX_ROMS};
+use crate::artwork::{self, layout, CartState, ConnectorState};
 
 const SEG_SHARP: &str = "scale-sharp-wide";
 const SEG_ORIGINAL: &str = "scale-original-125";
 const SEG_LARGE: &str = "scale-sharp-large";
 
-pub fn render(app: &mut Johjoh, _window: &mut Window, cx: &mut Context<Johjoh>) -> impl IntoElement {
+/// A restrained, unboxed `×` with a 24 × 24 hit area, hover, focus and an
+/// accessible/tooltip name. The visible glyph stays about 12 px; no pill.
+fn remove_control(
+    id: u64,
+    game: &str,
+    window: &mut Window,
+    cx: &mut Context<Johjoh>,
+) -> AnyElement {
+    let theme = cx.theme().clone();
+    let label = format!("Remove {game}");
+    let key = ("remove-rom", id as usize);
+    let feedback = window.use_keyed_state(key, cx, |_, cx| {
+        (cx.focus_handle().tab_stop(true), Rc::new(Cell::new(false)))
+    });
+    let (focus, pressed) = {
+        let state = feedback.read(cx);
+        (state.0.clone(), state.1.clone())
+    };
+    let focused = focus.is_focused(window);
+    let ink = if focused || pressed.get() {
+        theme.colors.focus_ring
+    } else {
+        theme.colors.text_secondary
+    };
+    let click_focus = focus.clone();
+    let key_pressed = pressed.clone();
+    let up_pressed = pressed.clone();
+    let release_pressed = pressed.clone();
+    let click_id = id;
+    tooltip::attach(
+        div()
+            .id(key)
+            .debug_selector(move || format!("remove-rom-{}", id))
+            .role(gpui::Role::Button)
+            .aria_label(SharedString::from(label.clone()))
+            .track_focus(&focus)
+            .w(px(24.))
+            .h(px(24.))
+            .flex_none()
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded(px(3.))
+            .hover(|el| el.bg(hsla(theme.colors.text).opacity(0.06)))
+            .text_size(px(12.))
+            .text_color(hsla(ink))
+            .on_mouse_down(MouseButton::Left, move |_, window, cx| {
+                window.focus(&click_focus, cx);
+                pressed.set(true);
+                window.refresh();
+                cx.stop_propagation();
+            })
+            .on_mouse_up(MouseButton::Left, move |_, window, _| {
+                if up_pressed.get() {
+                    up_pressed.set(false);
+                    window.refresh();
+                }
+            })
+            .on_key_down(move |event, window, _| {
+                if focus.is_focused(window)
+                    && !window.default_prevented()
+                    && !event.keystroke.modifiers.modified()
+                    && matches!(event.keystroke.key.as_str(), "enter" | "space")
+                {
+                    key_pressed.set(true);
+                    window.refresh();
+                }
+            })
+            .on_key_up(move |_, window, _| {
+                if release_pressed.get() {
+                    release_pressed.set(false);
+                    window.refresh();
+                }
+            })
+            .on_click(cx.listener(move |view, _, _, cx| view.remove_rom(click_id, cx)))
+            .child("×"),
+        label,
+    )
+    .into_any_element()
+}
+
+pub fn render(app: &mut Johjoh, window: &mut Window, cx: &mut Context<Johjoh>) -> impl IntoElement {
     let theme = cx.theme().clone();
     let working = app.busy();
     let drag_over = cx.has_active_drag();
@@ -31,7 +119,11 @@ pub fn render(app: &mut Johjoh, _window: &mut Window, cx: &mut Context<Johjoh>) 
         let id = row.id;
         let (caption_text, state) = match &row.state {
             RomState::Verified(info) => (
-                info.game.profile().display.trim_start_matches("Pokémon ").to_string(),
+                info.game
+                    .profile()
+                    .display
+                    .trim_start_matches("Pokémon ")
+                    .to_string(),
                 CartState::Verified,
             ),
             RomState::Checking(progress) => (
@@ -64,7 +156,6 @@ pub fn render(app: &mut Johjoh, _window: &mut Window, cx: &mut Context<Johjoh>) 
             .gap(px(2.))
             .child(artwork::cartridge(app.composites.image(id), state, working))
             .when(!working, |c| {
-                let remove_label = format!("Remove {caption_text}");
                 c.child(
                     div()
                         .flex()
@@ -72,18 +163,7 @@ pub fn render(app: &mut Johjoh, _window: &mut Window, cx: &mut Context<Johjoh>) 
                         .justify_center()
                         .gap(px(4.))
                         .child(caption(&caption_text))
-                        .child(
-                            div()
-                                .id(("remove-rom-a11y", id as usize))
-                                .aria_label(SharedString::from(remove_label.clone()))
-                                .child(
-                                Button::new(("remove-rom", id as usize), "–")
-                                    .style(ButtonStyle::Round)
-                                    .size(ControlSize::Mini)
-                                    .tooltip(remove_label)
-                                    .on_click(cx.listener(move |view, _, _, cx| view.remove_rom(id, cx))),
-                            ),
-                        ),
+                        .child(remove_control(id, &caption_text, window, cx)),
                 )
             })
             .when(working, |c| c.child(caption(&caption_text)));
@@ -105,7 +185,7 @@ pub fn render(app: &mut Johjoh, _window: &mut Window, cx: &mut Context<Johjoh>) 
         .w(px(layout::RACK_W))
         .h(px(layout::RACK_H))
         .flex_none()
-        .child(BrushedMetalSurface::recessed_plate())
+        // Invisible geometry only: no background, border or inset panel.
         .child(
             div()
                 .relative()
@@ -122,15 +202,34 @@ pub fn render(app: &mut Johjoh, _window: &mut Window, cx: &mut Context<Johjoh>) 
 
     // ---- SD card: the object itself is the destination affordance --------
     let dest = app.destination.clone();
-    let caption = if dest.is_some() { None } else { Some("Choose SD Card or Folder…") };
-    let card = div()
+    let caption = if dest.is_some() {
+        None
+    } else {
+        Some("Choose SD Card or Folder…")
+    };
+    let card_base = div()
         .id("sd-card")
         .debug_selector(|| "sd-card".to_string())
         .w(px(layout::SD_W))
         .flex_none()
         .cursor_pointer()
         .on_click(cx.listener(|view, _, window, cx| view.browse_destination(window, cx)))
-        .child(artwork::sd_card(app.sd_image.clone(), caption, dest.is_some(), cx));
+        .child(artwork::sd_card(
+            app.sd_image.clone(),
+            caption,
+            dest.is_some(),
+            cx,
+        ));
+    let card: AnyElement = match &dest {
+        Some(path) => {
+            let full = format!("Destination: {}", path.display());
+            tooltip::attach(card_base.aria_label(SharedString::from(full.clone())), full)
+                .into_any_element()
+        }
+        None => card_base
+            .aria_label(SharedString::from("Choose SD Card or Folder"))
+            .into_any_element(),
+    };
 
     // ---- One recessed transfer groove, never a second progress bar --------
     let state = if working {
@@ -142,7 +241,7 @@ pub fn render(app: &mut Johjoh, _window: &mut Window, cx: &mut Context<Johjoh>) 
     } else {
         ConnectorState::Ready
     };
-    let connector = artwork::connector(state, cx);
+    let connector = artwork::connector(state);
 
     // ---- The mechanism: fixed widths, fixed gaps, no flex_1 --------------
     let device_row = div()
@@ -167,6 +266,56 @@ pub fn render(app: &mut Johjoh, _window: &mut Window, cx: &mut Context<Johjoh>) 
         FieldScaleChoice::Original125 => SEG_ORIGINAL,
         FieldScaleChoice::SharpLarge => SEG_LARGE,
     };
+    let first_line: AnyElement = match availability.presentation {
+        ScalePresentation::NoGames => div().h(px(24.)).into_any_element(),
+        ScalePresentation::SinjohOnly => div()
+            .h(px(24.))
+            .flex()
+            .items_center()
+            .text_color(hsla(theme.colors.text))
+            .child("Platinum uses its standard display.")
+            .into_any_element(),
+        ScalePresentation::Kohjoh | ScalePresentation::Mixed => div()
+            .flex()
+            .items_center()
+            .gap(px(8.))
+            .child(div().child("Display:"))
+            .child(
+                div().debug_selector(|| "field-scale".to_string()).child(
+                    SegmentedControl::new(
+                        "field-scale",
+                        "Overworld display scale",
+                        vec![
+                            Segment::new(SEG_SHARP, "1×"),
+                            Segment::new(SEG_ORIGINAL, "1.25×"),
+                            Segment::new(SEG_LARGE, "2×"),
+                        ],
+                    )
+                    .mode(SegmentMode::SelectOne)
+                    .selected(selected)
+                    .disabled(!availability.enabled)
+                    .min_segment_width(63.)
+                    .on_select(cx.listener(
+                        |view: &mut Johjoh, id: &SharedString, _, cx| {
+                            let choice = match &**id {
+                                SEG_SHARP => FieldScaleChoice::SharpWide,
+                                SEG_LARGE => FieldScaleChoice::SharpLarge,
+                                _ => FieldScaleChoice::Original125,
+                            };
+                            view.set_field_scale(choice, cx);
+                        },
+                    )),
+                ),
+            )
+            .child(
+                div()
+                    .truncate()
+                    .text_size(px(theme.type_.size_small))
+                    .text_color(hsla(theme.colors.text_secondary))
+                    .child(app::scale_description(app.field_scale)),
+            )
+            .into_any_element(),
+    };
     let scale_row = div()
         .id("scale-row")
         .debug_selector(|| "scale-row".to_string())
@@ -176,47 +325,7 @@ pub fn render(app: &mut Johjoh, _window: &mut Window, cx: &mut Context<Johjoh>) 
         .flex_col()
         .justify_center()
         .gap(px(3.))
-        .child(
-            div()
-                .flex()
-                .items_center()
-                .gap(px(8.))
-                .child(div().child("Display:"))
-                .child(
-                    div()
-                        .debug_selector(|| "field-scale".to_string())
-                        .child(
-                            SegmentedControl::new(
-                                "field-scale",
-                                "Overworld display scale",
-                                vec![
-                                    Segment::new(SEG_SHARP, "1×"),
-                                    Segment::new(SEG_ORIGINAL, "1.25×"),
-                                    Segment::new(SEG_LARGE, "2×"),
-                                ],
-                            )
-                            .mode(SegmentMode::SelectOne)
-                            .selected(selected)
-                            .disabled(!availability.enabled)
-                            .min_segment_width(63.)
-                            .on_select(cx.listener(|view: &mut Johjoh, id: &SharedString, _, cx| {
-                                let choice = match &**id {
-                                    SEG_SHARP => FieldScaleChoice::SharpWide,
-                                    SEG_LARGE => FieldScaleChoice::SharpLarge,
-                                    _ => FieldScaleChoice::Original125,
-                                };
-                                view.set_field_scale(choice, cx);
-                            })),
-                        ),
-                )
-                .child(
-                    div()
-                        .truncate()
-                        .text_size(px(theme.type_.size_small))
-                        .text_color(hsla(theme.colors.text_secondary))
-                        .child(app::scale_description(app.field_scale)),
-                ),
-        )
+        .child(first_line)
         .children(availability.note.map(|note| {
             div()
                 .truncate()
@@ -226,9 +335,14 @@ pub fn render(app: &mut Johjoh, _window: &mut Window, cx: &mut Context<Johjoh>) 
         }));
 
     // ---- Compact status/action strip: one surface, one action group -------
-    let (primary, secondary, lamp) = app.status();
-    // The sole progress() call in this view: the graphite status strip.
-    let progress = if working { app.progress("status-progress", cx) } else { None };
+    let (primary, secondary) = app.status();
+    let blocked = app.blocker().is_some();
+    // The sole progress() call in the whole application: the action area.
+    let progress = if working {
+        app.progress("status-progress", cx)
+    } else {
+        None
+    };
     let mut actions: Vec<AnyElement> = Vec::new();
     if working {
         actions.push(
@@ -245,6 +359,7 @@ pub fn render(app: &mut Johjoh, _window: &mut Window, cx: &mut Context<Johjoh>) 
             group.push(
                 Button::new("open-folder", "Open Folder")
                     .size(ControlSize::Small)
+                    .style(ButtonStyle::Push)
                     .on_click(move |_, _, cx| cx.open_with_system(&path))
                     .into_any_element(),
             );
@@ -263,7 +378,8 @@ pub fn render(app: &mut Johjoh, _window: &mut Window, cx: &mut Context<Johjoh>) 
                 .child(
                     Button::new("install", "Install")
                         .style(ButtonStyle::InstallerContinue)
-                        .disabled(app.blocker().is_some())
+                        .default_button(!blocked)
+                        .disabled(blocked)
                         .on_click(cx.listener(|view, _, window, cx| {
                             view.start_install(window.window_handle(), cx, false)
                         })),
@@ -271,9 +387,16 @@ pub fn render(app: &mut Johjoh, _window: &mut Window, cx: &mut Context<Johjoh>) 
                 .into_any_element(),
         );
         // Open Folder — 8 px — the Install word + circular control as one.
-        actions.push(div().flex().items_center().gap(px(8.)).children(group).into_any_element());
+        actions.push(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(8.))
+                .children(group)
+                .into_any_element(),
+        );
     }
-    let status = artwork::status_display(&primary, secondary.as_deref(), lamp, progress, actions, cx);
+    let status = artwork::status_display(&primary, secondary.as_deref(), progress, actions, cx);
 
     // ---- One appliance surface, vertically centered in the body ----------
     div()
@@ -281,7 +404,6 @@ pub fn render(app: &mut Johjoh, _window: &mut Window, cx: &mut Context<Johjoh>) 
         .debug_selector(|| "install-page".to_string())
         .size_full()
         .relative()
-        .child(BrushedMetalSurface::paint())
         .child(
             div()
                 .relative()

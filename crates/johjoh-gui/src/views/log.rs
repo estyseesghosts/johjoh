@@ -6,16 +6,27 @@ use silvestris::convert::hsla;
 use silvestris::ActiveTheme;
 
 use crate::app::{Johjoh, Outcome};
-use crate::artwork::BrushedMetalSurface;
 
-pub fn render(app: &mut Johjoh, _window: &mut Window, cx: &mut Context<Johjoh>) -> impl IntoElement {
+pub fn render(
+    app: &mut Johjoh,
+    _window: &mut Window,
+    cx: &mut Context<Johjoh>,
+) -> impl IntoElement {
     let theme = cx.theme().clone();
     let mut lines = div().flex().flex_col().gap(px(2.));
     if let Some(Outcome::Failed { message, .. }) = &app.outcome {
-        lines = lines.child(div().text_color(hsla(theme.colors.error)).child(message.clone()));
+        lines = lines.child(
+            div()
+                .text_color(hsla(theme.colors.error))
+                .child(message.clone()),
+        );
     }
     if app.log.is_empty() {
-        lines = lines.child(div().text_color(hsla(theme.colors.text_secondary)).child("No activity yet."));
+        lines = lines.child(
+            div()
+                .text_color(hsla(theme.colors.text_secondary))
+                .child("No activity yet."),
+        );
     } else {
         for line in &app.log {
             lines = lines.child(div().child(line.clone()));
@@ -27,7 +38,6 @@ pub fn render(app: &mut Johjoh, _window: &mut Window, cx: &mut Context<Johjoh>) 
         .debug_selector(|| "log-page".to_string())
         .size_full()
         .relative()
-        .child(BrushedMetalSurface::paint())
         .child(
             div()
                 .relative()
@@ -57,7 +67,12 @@ pub fn render(app: &mut Johjoh, _window: &mut Window, cx: &mut Context<Johjoh>) 
                                 .size(ControlSize::Small)
                                 .style(ButtonStyle::Push)
                                 .on_click(cx.listener(|view: &mut Johjoh, _, _, cx| {
-                                    let text = view.log.iter().map(String::as_str).collect::<Vec<_>>().join("\n");
+                                    let text = view
+                                        .log
+                                        .iter()
+                                        .map(String::as_str)
+                                        .collect::<Vec<_>>()
+                                        .join("\n");
                                     cx.write_to_clipboard(gpui::ClipboardItem::new_string(text));
                                 })),
                         )
@@ -65,7 +80,9 @@ pub fn render(app: &mut Johjoh, _window: &mut Window, cx: &mut Context<Johjoh>) 
                             Button::new("save-log", "Save Log…")
                                 .size(ControlSize::Small)
                                 .style(ButtonStyle::Push)
-                                .on_click(cx.listener(|view, _, window, cx| view.save_log(window, cx))),
+                                .on_click(
+                                    cx.listener(|view, _, window, cx| view.save_log(window, cx)),
+                                ),
                         ),
                 ),
         )

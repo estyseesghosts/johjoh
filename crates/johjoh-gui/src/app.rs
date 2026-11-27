@@ -6,21 +6,24 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
 
-use gpui::{div, prelude::*, px, AnyWindowHandle, App, Context, Entity, FocusHandle, Image, ImageFormat, Render, Window};
+use gpui::{
+    div, prelude::*, px, AnyWindowHandle, App, Context, Entity, FocusHandle, Image, ImageFormat,
+    Render, Window,
+};
 use johjoh_core::build::BuildReport;
 use johjoh_core::inspect::Inspection;
 use johjoh_core::{BuildRequest, Cancel, ErrorKind, Event, FieldScaleChoice, Game, Stage};
 use silvestris::command::CommandRegistry;
-use silvestris::core::command::CommandDescriptor;
 use silvestris::controls::{Alert, AlertButton, AlertRole};
-use silvestris::file_panel::{FileProvider, OpenPanel, SavePanel, StdFsProvider};
 use silvestris::convert::hsla;
+use silvestris::core::command::CommandDescriptor;
+use silvestris::file_panel::{FileProvider, OpenPanel, SavePanel, StdFsProvider};
 use silvestris::ActiveTheme;
 
 use johjoh_profiles::Port;
 
 use crate::artwork::composite::{self, CartridgeComposite};
-use crate::artwork::Lamp;
+use crate::artwork::BrushedMetalSurface;
 use crate::{commands, worker, FocusNext, FocusPrevious};
 
 const MAX_LOG: usize = 500;
@@ -78,10 +81,20 @@ pub struct Johjoh {
     pub field_scale: FieldScaleChoice,
 }
 
-/// Availability and the optional small secondary line under the compact
-/// display row. HG/SS alone need no redundant explanatory line.
+/// How the one display option is presented. Only Kohjoh games get a real
+/// selector; Sinjoh alone gets a readable sentence instead of a dead control.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ScalePresentation {
+    NoGames,
+    Kohjoh,
+    Mixed,
+    SinjohOnly,
+}
+
 pub struct ScaleAvailability {
     pub enabled: bool,
+    pub presentation: ScalePresentation,
+    /// Only the mixed case has one short secondary line.
     pub note: Option<&'static str>,
 }
 
@@ -117,13 +130,21 @@ impl Johjoh {
         let log = CommandDescriptor::radio(commands::VIEW_LOG, "Log", "view", false);
         self.registry.update(cx, |registry, cx| {
             let r = root.clone();
-            let _ = registry.register(install, move |_, _, cx| {
-                r.update(cx, |this, cx| this.set_page(Page::Install, cx));
-            }, cx);
+            let _ = registry.register(
+                install,
+                move |_, _, cx| {
+                    r.update(cx, |this, cx| this.set_page(Page::Install, cx));
+                },
+                cx,
+            );
             let r = root.clone();
-            let _ = registry.register(log, move |_, _, cx| {
-                r.update(cx, |this, cx| this.set_page(Page::Log, cx));
-            }, cx);
+            let _ = registry.register(
+                log,
+                move |_, _, cx| {
+                    r.update(cx, |this, cx| this.set_page(Page::Log, cx));
+                },
+                cx,
+            );
         });
         self.publish_commands(cx);
     }
@@ -132,8 +153,14 @@ impl Johjoh {
         let install = self.page == Page::Install;
         let log = self.page == Page::Log;
         self.registry.update(cx, |registry, cx| {
-            let _ = registry.publish(CommandDescriptor::radio(commands::VIEW_INSTALL, "Install", "view", install), cx);
-            let _ = registry.publish(CommandDescriptor::radio(commands::VIEW_LOG, "Log", "view", log), cx);
+            let _ = registry.publish(
+                CommandDescriptor::radio(commands::VIEW_INSTALL, "Install", "view", install),
+                cx,
+            );
+            let _ = registry.publish(
+                CommandDescriptor::radio(commands::VIEW_LOG, "Log", "view", log),
+                cx,
+            );
         });
     }
 
@@ -177,10 +204,18 @@ impl Johjoh {
         if self.busy() {
             return Some("Installing…");
         }
-        if self.roms.iter().any(|r| matches!(r.state, RomState::Checking(_))) {
+        if self
+            .roms
+            .iter()
+            .any(|r| matches!(r.state, RomState::Checking(_)))
+        {
             return Some("Waiting for the ROM check to finish.");
         }
-        if self.roms.iter().any(|r| matches!(r.state, RomState::Failed)) {
+        if self
+            .roms
+            .iter()
+            .any(|r| matches!(r.state, RomState::Failed))
+        {
             return Some("Remove the ROM that failed its check.");
         }
         if self.verified().next().is_none() {
@@ -212,7 +247,12 @@ impl Johjoh {
                 self.push_log(format!("At most {MAX_ROMS} games can be checked at once."));
                 break;
             }
-            if path.is_dir() || !path.to_string_lossy().to_ascii_lowercase().ends_with(".nds") {
+            if path.is_dir()
+                || !path
+                    .to_string_lossy()
+                    .to_ascii_lowercase()
+                    .ends_with(".nds")
+            {
                 continue;
             }
             if self.roms.iter().any(|r| r.path == path) {
@@ -232,7 +272,12 @@ impl Johjoh {
                 move |view: &mut Johjoh, msg, _| view.rom_message(id, msg),
             );
             let name = file_name(&path);
-            self.roms.push(RomRow { id, path, state: RomState::Checking(None), cancel });
+            self.roms.push(RomRow {
+                id,
+                path,
+                state: RomState::Checking(None),
+                cancel,
+            });
             self.push_log(format!("Checking {name}"));
         }
         self.outcome = None;
@@ -260,16 +305,24 @@ impl Johjoh {
                 let replaced: Vec<u64> = self
                     .roms
                     .iter()
-                    .filter(|r| r.id != id && matches!(&r.state, RomState::Verified(i) if i.game == game))
+                    .filter(|r| {
+                        r.id != id && matches!(&r.state, RomState::Verified(i) if i.game == game)
+                    })
                     .map(|r| r.id)
                     .collect();
                 for old in replaced {
                     self.composites.invalidate(old);
                 }
-                self.roms.retain(|r| r.id == id || !matches!(&r.state, RomState::Verified(i) if i.game == game));
+                self.roms.retain(|r| {
+                    r.id == id || !matches!(&r.state, RomState::Verified(i) if i.game == game)
+                });
             }
             worker::Msg::Done(Err(e)) => {
-                self.push_log(format!("{}: {}", file_name(&self.roms[pos].path), e.message));
+                self.push_log(format!(
+                    "{}: {}",
+                    file_name(&self.roms[pos].path),
+                    e.message
+                ));
                 self.roms[pos].state = RomState::Failed;
             }
             worker::Msg::Lost => {
@@ -350,7 +403,13 @@ impl Johjoh {
             .allowed_types(["txt"])
             .on_finish(move |outcome, _cx| {
                 if let Some(path) = outcome.first_path() {
-                    let text = root.read(_cx).log.iter().map(String::as_str).collect::<Vec<_>>().join("\n");
+                    let text = root
+                        .read(_cx)
+                        .log
+                        .iter()
+                        .map(String::as_str)
+                        .collect::<Vec<_>>()
+                        .join("\n");
                     let _ = std::fs::write(path, text + "\n");
                 }
             })
@@ -359,11 +418,18 @@ impl Johjoh {
 
     // ---- Install -----------------------------------------------------------
 
-    pub fn start_install(&mut self, owner: AnyWindowHandle, cx: &mut Context<Self>, overwrite: bool) {
+    pub fn start_install(
+        &mut self,
+        owner: AnyWindowHandle,
+        cx: &mut Context<Self>,
+        overwrite: bool,
+    ) {
         if self.blocker().is_some() {
             return;
         }
-        let Some(destination) = self.destination.clone() else { return };
+        let Some(destination) = self.destination.clone() else {
+            return;
+        };
         let roms: Vec<PathBuf> = self.verified().map(|(r, _)| r.path.clone()).collect();
         if roms.is_empty() || roms.len() > 3 {
             return;
@@ -383,7 +449,12 @@ impl Johjoh {
             move |events, cancel| johjoh_core::build::build(&req, events, cancel),
             |view: &mut Johjoh, msg, cx| view.build_message(msg, cx),
         );
-        self.running = Some(Running { cancel, latest: None, cancelling: false, owner });
+        self.running = Some(Running {
+            cancel,
+            latest: None,
+            cancelling: false,
+            owner,
+        });
         self.outcome = None;
         self.push_log("Installing…");
         cx.notify();
@@ -410,13 +481,24 @@ impl Johjoh {
 
     fn build_message(
         &mut self,
-        msg: worker::Msg<Result<(johjoh_core::build::Plan, Option<BuildReport>), johjoh_core::Error>>,
+        msg: worker::Msg<
+            Result<(johjoh_core::build::Plan, Option<BuildReport>), johjoh_core::Error>,
+        >,
         cx: &mut Context<Self>,
     ) {
         match msg {
             worker::Msg::Progress(e) => {
-                let note = if e.note.is_empty() { None } else { Some(e.note.clone()) };
-                let changed = self.running.as_ref().and_then(|r| r.latest.as_ref()).map(|p| p.stage) != Some(e.stage);
+                let note = if e.note.is_empty() {
+                    None
+                } else {
+                    Some(e.note.clone())
+                };
+                let changed = self
+                    .running
+                    .as_ref()
+                    .and_then(|r| r.latest.as_ref())
+                    .map(|p| p.stage)
+                    != Some(e.stage);
                 if changed {
                     self.push_log(note.unwrap_or_else(|| stage_text(e.stage).to_string()));
                 }
@@ -430,17 +512,23 @@ impl Johjoh {
                 self.running = None;
                 self.outcome = Some(match result {
                     Ok((_, Some(report))) => {
-                        self.push_log(format!("Installed {} games.", report.game_count()));
+                        self.push_log(installed_summary(report.game_count()));
                         for o in &report.outputs {
                             self.push_log(format!("{} ({} bytes)", o.path, o.size));
                         }
                         for w in &report.warnings {
                             self.push_log(w.clone());
                         }
-                        self.page = Page::Install;
+                        // Route through set_page so the toolbar's published
+                        // checked state follows the visible page (e.g. when
+                        // the user was watching Log during the install).
+                        self.set_page(Page::Install, cx);
                         Outcome::Built(report)
                     }
-                    Ok((_, None)) => Outcome::Failed { kind: ErrorKind::Io, message: "nothing was installed".into() },
+                    Ok((_, None)) => Outcome::Failed {
+                        kind: ErrorKind::Io,
+                        message: "nothing was installed".into(),
+                    },
                     Err(e) => {
                         self.push_log(format!("error: {}", e.message));
                         if e.kind == ErrorKind::DestinationConflict {
@@ -449,7 +537,10 @@ impl Johjoh {
                                 self.conflict_alert(owner, cx);
                             }
                         }
-                        Outcome::Failed { kind: e.kind, message: e.message }
+                        Outcome::Failed {
+                            kind: e.kind,
+                            message: e.message,
+                        }
                     }
                 });
             }
@@ -471,7 +562,7 @@ impl Johjoh {
 
     // ---- Status -----------------------------------------------------------
 
-    pub fn status(&self) -> (String, Option<String>, Lamp) {
+    pub fn status(&self) -> (String, Option<String>) {
         if let Some(running) = &self.running {
             let (text, game) = match &running.latest {
                 Some(e) => (stage_text(e.stage), e.game),
@@ -481,32 +572,49 @@ impl Johjoh {
                 Some(g) => format!("{}…", game_stage(g, text)),
                 None => format!("{text}…"),
             };
-            return (line, None, Lamp::Amber);
+            return (line, None);
         }
         match &self.outcome {
             Some(Outcome::Built(report)) => (
-                format!("Installed {} games.", report.game_count()),
+                installed_summary(report.game_count()),
                 self.destination.as_ref().map(|p| file_name(p)),
-                Lamp::Green,
             ),
-            Some(Outcome::Cancelled) => ("Install cancelled".into(), Some("Nothing was changed.".into()), Lamp::Neutral),
-            Some(Outcome::Failed { kind, .. }) => (advice(*kind).into(), Some("See Log for details.".into()), Lamp::Red),
-            None => {
-                let blocker = self.blocker();
-                match blocker {
-                    Some("Add a game.") => ("Add a game".into(), Some("Drop a .nds ROM, or choose one.".into()), Lamp::Neutral),
-                    Some("Choose an SD card.") => ("Choose an SD card".into(), Some("Click the SD card to choose a folder.".into()), Lamp::Neutral),
-                    Some("Waiting for the ROM check to finish.") => ("Checking the ROM…".into(), None, Lamp::Amber),
-                    Some("Remove the ROM that failed its check.") => ("A ROM failed its check".into(), Some("Remove it and try another.".into()), Lamp::Red),
-                    _ => ("Ready to install".into(), None, Lamp::Blue),
-                }
+            Some(Outcome::Cancelled) => (
+                "Install cancelled".into(),
+                Some("Nothing was changed.".into()),
+            ),
+            Some(Outcome::Failed { kind, .. }) => {
+                (advice(*kind).into(), Some("See Log for details.".into()))
             }
+            None => match self.blocker() {
+                Some("Add a game.") => (
+                    "Add a game".into(),
+                    Some("Drop a .nds ROM, or choose one.".into()),
+                ),
+                Some("Choose an SD card.") => (
+                    "Choose an SD card".into(),
+                    Some("Click the SD card to choose a folder.".into()),
+                ),
+                Some("Waiting for the ROM check to finish.") => ("Checking the ROM…".into(), None),
+                Some("Remove the ROM that failed its check.") => (
+                    "A ROM failed its check".into(),
+                    Some("Remove it and try another.".into()),
+                ),
+                _ => ("Ready to install".into(), None),
+            },
         }
     }
 
     pub fn progress(&self, id: &'static str, _cx: &mut App) -> Option<gpui::AnyElement> {
-        let f = self.running.as_ref().and_then(|r| r.latest.as_ref()).and_then(fraction);
-        Some(silvestris::controls::ProgressIndicator::new(id, "Install progress", f).into_any_element())
+        let f = self
+            .running
+            .as_ref()
+            .and_then(|r| r.latest.as_ref())
+            .and_then(fraction);
+        Some(
+            silvestris::controls::ProgressIndicator::new(id, "Install progress", f)
+                .into_any_element(),
+        )
     }
 
     /// Display slots in stable game order so three concurrent checks never
@@ -545,14 +653,32 @@ impl Render for Johjoh {
             .child(
                 silvestris::chrome::WindowFrame::new("johjoh")
                     .fixed_size()
-                    .toolbar_component(commands::toolbar(self.registry.clone()), cx)
-                    .child(body),
+                    .toolbar(
+                        commands::toolbar_surface(self.registry.clone(), window, cx),
+                        commands::toolbar(self.registry.clone()).height(cx),
+                    )
+                    // One body surface, owned here, shared by Install and Log.
+                    .child(
+                        div()
+                            .relative()
+                            .size_full()
+                            .child(BrushedMetalSurface::body(window, cx))
+                            .child(body),
+                    ),
             )
     }
 }
 
+/// One shared formatter for user-facing completion text and Log entries.
+pub fn installed_summary(count: usize) -> String {
+    let noun = if count == 1 { "game" } else { "games" };
+    format!("Installed {count} {noun}.")
+}
+
 pub fn file_name(p: &Path) -> String {
-    p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| p.display().to_string())
+    p.file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_else(|| p.display().to_string())
 }
 
 /// Verified games in rack order, checking/failed rows last. A stable sort
@@ -560,7 +686,10 @@ pub fn file_name(p: &Path) -> String {
 pub fn order_rows(rows: &[RomRow]) -> Vec<&RomRow> {
     let mut ordered: Vec<&RomRow> = rows.iter().collect();
     ordered.sort_by_key(|r| match &r.state {
-        RomState::Verified(i) => Game::ALL.iter().position(|g| *g == i.game).unwrap_or(Game::ALL.len()),
+        RomState::Verified(i) => Game::ALL
+            .iter()
+            .position(|g| *g == i.game)
+            .unwrap_or(Game::ALL.len()),
         _ => Game::ALL.len(),
     });
     ordered
@@ -577,13 +706,21 @@ pub fn scale_availability_for(games: impl Iterator<Item = Game>, busy: bool) -> 
             Port::Sinjoh => sinjoh = true,
         }
     }
-    let (enabled, note) = match (kohjoh, sinjoh) {
-        (true, true) => (true, Some("Sinjoh scaling isn't available yet.")),
-        (true, false) => (true, None),
-        (false, true) => (false, Some("Sinjoh scaling isn't available yet.")),
-        (false, false) => (false, Some("Available for Kohjoh games.")),
+    let (enabled, presentation, note) = match (kohjoh, sinjoh) {
+        (true, true) => (
+            true,
+            ScalePresentation::Mixed,
+            Some("Applies to HeartGold and SoulSilver only."),
+        ),
+        (true, false) => (true, ScalePresentation::Kohjoh, None),
+        (false, true) => (false, ScalePresentation::SinjohOnly, None),
+        (false, false) => (false, ScalePresentation::NoGames, None),
     };
-    ScaleAvailability { enabled: enabled && !busy, note }
+    ScaleAvailability {
+        enabled: enabled && !busy,
+        presentation,
+        note,
+    }
 }
 
 /// The one sentence to the right of the compact selector, owned here so
@@ -679,7 +816,12 @@ mod tests {
             publisher: "test",
             icon: None,
         };
-        RomRow { id, path: PathBuf::from(format!("{id}.nds")), state: RomState::Verified(Box::new(info)), cancel: Cancel::default() }
+        RomRow {
+            id,
+            path: PathBuf::from(format!("{id}.nds")),
+            state: RomState::Verified(Box::new(info)),
+            cancel: Cancel::default(),
+        }
     }
 
     #[test]
@@ -703,23 +845,55 @@ mod tests {
     fn scaling_availability_follows_the_port_not_the_filename() {
         let none = scale_availability_for(std::iter::empty(), false);
         assert!(!none.enabled);
-        assert_eq!(none.note, Some("Available for Kohjoh games."));
+        assert_eq!(none.presentation, ScalePresentation::NoGames);
+        assert_eq!(none.note, None);
 
         let platinum = scale_availability_for(std::iter::once(Game::Platinum), false);
         assert!(!platinum.enabled);
-        assert_eq!(platinum.note, Some("Sinjoh scaling isn't available yet."));
+        assert_eq!(platinum.presentation, ScalePresentation::SinjohOnly);
+        assert_eq!(platinum.note, None);
+        let obsolete = ["Sinjoh scaling ", "isn't available yet."].concat();
+        assert!(!platinum.note.is_some_and(|n| n.contains(&obsolete)));
 
-        let kohjoh = scale_availability_for([Game::HeartGold, Game::SoulSilver].into_iter(), false);
-        assert!(kohjoh.enabled);
-        assert_eq!(kohjoh.note, None, "HG/SS need no redundant second line");
+        for game in [Game::HeartGold, Game::SoulSilver] {
+            let kohjoh = scale_availability_for(std::iter::once(game), false);
+            assert!(kohjoh.enabled);
+            assert_eq!(kohjoh.presentation, ScalePresentation::Kohjoh);
+            assert_eq!(kohjoh.note, None, "HG/SS need no redundant second line");
+        }
+        let both = scale_availability_for([Game::HeartGold, Game::SoulSilver].into_iter(), false);
+        assert_eq!(both.presentation, ScalePresentation::Kohjoh);
         let mixed = scale_availability_for([Game::HeartGold, Game::Platinum].into_iter(), false);
         assert!(mixed.enabled);
-        assert_eq!(mixed.note, Some("Sinjoh scaling isn't available yet."));
+        assert_eq!(mixed.presentation, ScalePresentation::Mixed);
+        assert_eq!(
+            mixed.note,
+            Some("Applies to HeartGold and SoulSilver only.")
+        );
+        let all = scale_availability_for(Game::ALL.into_iter(), false);
+        assert_eq!(all.presentation, ScalePresentation::Mixed);
         let busy = scale_availability_for(std::iter::once(Game::HeartGold), true);
-        assert!(!busy.enabled);
+        assert!(!busy.enabled, "an active install must disable the control");
+        assert_eq!(busy.presentation, ScalePresentation::Kohjoh);
 
-        assert_eq!(scale_description(FieldScaleChoice::SharpWide), "Sharp, wider perspective.");
-        assert_eq!(scale_description(FieldScaleChoice::Original125), "Upscaled original perspective.");
-        assert_eq!(scale_description(FieldScaleChoice::SharpLarge), "Sharp with bigger sprites.");
+        assert_eq!(
+            scale_description(FieldScaleChoice::SharpWide),
+            "Sharp, wider perspective."
+        );
+        assert_eq!(
+            scale_description(FieldScaleChoice::Original125),
+            "Upscaled original perspective."
+        );
+        assert_eq!(
+            scale_description(FieldScaleChoice::SharpLarge),
+            "Sharp with bigger sprites."
+        );
+    }
+
+    #[test]
+    fn installed_counts_use_one_grammatical_formatter() {
+        assert_eq!(installed_summary(1), "Installed 1 game.");
+        assert_eq!(installed_summary(2), "Installed 2 games.");
+        assert_eq!(installed_summary(3), "Installed 3 games.");
     }
 }

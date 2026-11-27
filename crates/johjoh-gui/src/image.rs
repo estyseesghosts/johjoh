@@ -34,6 +34,8 @@ mod tests {
         assert_eq!(scaled.get(32, 0), source.get(1, 0));
         assert_eq!(scaled.get(0, 32), source.get(0, 1));
         assert_eq!(scaled.get(63, 63), source.get(1, 1));
-        assert!(to_png_bytes(&scaled).unwrap().starts_with(&[137, 80, 78, 71]));
+        assert!(to_png_bytes(&scaled)
+            .unwrap()
+            .starts_with(&[137, 80, 78, 71]));
     }
 }

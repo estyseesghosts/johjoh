@@ -17,9 +17,9 @@ pub mod composite;
 pub mod icons;
 pub mod metal;
 
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
-use gpui::{div, img, prelude::*, px, AnyElement, App, Hsla, Image, SharedString};
+use gpui::{div, img, prelude::*, px, AnyElement, App, Hsla, Image, ImageFormat, SharedString};
 use silvestris::convert::hsla;
 use silvestris::core::Rgba8;
 use silvestris::ActiveTheme;
@@ -27,23 +27,22 @@ use silvestris::ActiveTheme;
 pub use icons::{install_icon, log_icon};
 pub use metal::BrushedMetalSurface;
 
-const EDGE: [u8; 4] = [26, 29, 33, 255];
 const LABEL: [u8; 4] = [242, 240, 232, 255];
 
 /// The appliance's fixed geometry, kept together so the device row cannot
 /// drift out of its 680 px parent (docs/20).
 pub mod layout {
     /// Shared width of the device row and the scaling region.
-    pub const CONTENT_W: f32 = 680.;
+    pub const CONTENT_W: f32 = 690.;
     /// Shallow equipment tray.
     pub const RACK_W: f32 = 460.;
     pub const RACK_H: f32 = 200.;
     /// Fixed spaces inside the device row and between the three slots.
     pub const ROW_GAP: f32 = 14.;
     pub const SLOT_GAP: f32 = 10.;
-    /// Engraved transfer channel; not a progress control.
-    pub const CONNECTOR_W: f32 = 42.;
-    pub const CONNECTOR_H: f32 = 12.;
+    /// Engraved transfer arrow; not a progress control.
+    pub const CONNECTOR_W: f32 = 52.;
+    pub const CONNECTOR_H: f32 = 14.;
     /// SD device footprint.
     pub const SD_W: f32 = 150.;
     /// Height of the whole device row.
@@ -56,7 +55,12 @@ pub mod layout {
 }
 
 fn rgba(c: [u8; 4], a: f32) -> Hsla {
-    let mut h = hsla(Rgba8 { r: c[0], g: c[1], b: c[2], a: c[3] });
+    let mut h = hsla(Rgba8 {
+        r: c[0],
+        g: c[1],
+        b: c[2],
+        a: c[3],
+    });
     h.a *= a;
     h
 }
@@ -100,7 +104,11 @@ pub fn cartridge(image: Option<Arc<Image>>, state: CartState, dim: bool) -> AnyE
 /// Drag-over colours the invitation with Aqua blue; it never fills a square.
 pub fn empty_cartridge(drag_over: bool, cx: &mut App) -> AnyElement {
     let theme = cx.theme().clone();
-    let ink = if drag_over { hsla(theme.colors.focus_ring) } else { rgba(LABEL, 0.9) };
+    let caption_ink = if drag_over {
+        hsla(theme.colors.focus_ring)
+    } else {
+        hsla(theme.colors.text_secondary)
+    };
     let size = px(composite::CARTRIDGE_SLOT as f32);
     div()
         .flex()
@@ -126,8 +134,8 @@ pub fn empty_cartridge(drag_over: bool, cx: &mut App) -> AnyElement {
                         .left(px(10.))
                         .right(px(10.))
                         .text_center()
-                        .text_size(px(theme.type_.size_regular))
-                        .text_color(ink)
+                        .text_size(px(theme.type_.size_small))
+                        .text_color(rgba(LABEL, 0.72))
                         .child("+"),
                 ),
         )
@@ -137,8 +145,12 @@ pub fn empty_cartridge(drag_over: bool, cx: &mut App) -> AnyElement {
                 .truncate()
                 .text_center()
                 .text_size(px(theme.type_.size_small))
-                .text_color(ink)
-                .child(SharedString::from(if drag_over { "Drop ROM" } else { "Add Game…" })),
+                .text_color(caption_ink)
+                .child(SharedString::from(if drag_over {
+                    "Drop ROM"
+                } else {
+                    "Add Game…"
+                })),
         )
         .into_any_element()
 }
@@ -146,7 +158,11 @@ pub fn empty_cartridge(drag_over: bool, cx: &mut App) -> AnyElement {
 /// Opacity of the unchosen SD-card image. The card is dimmed as an object;
 /// no translucent rectangle is painted behind it.
 pub fn sd_image_opacity(chosen: bool) -> f32 {
-    if chosen { 1.0 } else { 0.65 }
+    if chosen {
+        1.0
+    } else {
+        0.65
+    }
 }
 
 /// The SD card is the destination affordance. It never changes size. The
@@ -181,17 +197,42 @@ pub enum ConnectorState {
     Success,
 }
 
-/// One 42 × 12-ish recessed groove between rack and SD: a dark 1 px upper
-/// line, a pale 1 px lower highlight, one 2 px central rule and a single
-/// arrowhead. State changes only the rule/arrow colour. There is no barber
-/// pole, no animation, no `ProgressIndicator` and no orange progress state.
-pub fn connector(state: ConnectorState, cx: &mut App) -> AnyElement {
-    let theme = cx.theme().clone();
-    let colour = match state {
-        ConnectorState::Success => hsla(theme.colors.success),
-        ConnectorState::Ready => hsla(theme.colors.focus_ring),
-        ConnectorState::Installing => rgba([24, 116, 214, 255], 1.),
-        ConnectorState::Incomplete => rgba([150, 155, 160, 255], 1.),
+/// The four state colours of the one engraved arrow: neutral, ready Aqua,
+/// subdued active blue and muted success green. No orange progress state.
+const CONNECTOR_COLOURS: [&str; 4] = ["#969ba0", "#2f8fd6", "#2a6fae", "#4a9a5a"];
+
+fn connector_svg(colour: &str) -> Vec<u8> {
+    // Shaft and triangular head are one continuous path, with a dark upper
+    // recess and a pale lower catch-light. No separate rule and no text glyph.
+    format!(
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="52" height="14" viewBox="0 0 52 14"><path d="M2 5 H33 L33 2 L50 7 L33 12 L33 9 H2 Z" fill="#20262b" opacity=".22" transform="translate(0 .7)"/><path d="M2 5 H33 L33 2 L50 7 L33 12 L33 9 H2 Z" fill="{colour}"/><path d="M2 4.6 H32.4 L32.4 3.3" fill="none" stroke="#ffffff" stroke-opacity=".38" stroke-width=".8"/><path d="M2 9.4 H32.4" fill="none" stroke="{colour}" stroke-opacity=".45" stroke-width=".8"/></svg>"##
+    )
+    .into_bytes()
+}
+
+fn connector_images() -> [Arc<Image>; 4] {
+    static IMAGES: OnceLock<[Arc<Image>; 4]> = OnceLock::new();
+    IMAGES
+        .get_or_init(|| {
+            std::array::from_fn(|i| {
+                Arc::new(Image::from_bytes(
+                    ImageFormat::Svg,
+                    connector_svg(CONNECTOR_COLOURS[i]),
+                ))
+            })
+        })
+        .clone()
+}
+
+/// One 52 × 14 engraved directional arrow between rack and SD. State changes
+/// only the pictogram's colour; it is never a bar, a text glyph or a progress
+/// control, and it cannot move as a job progresses.
+pub fn connector(state: ConnectorState) -> AnyElement {
+    let index = match state {
+        ConnectorState::Incomplete => 0,
+        ConnectorState::Ready => 1,
+        ConnectorState::Installing => 2,
+        ConnectorState::Success => 3,
     };
     div()
         .id("transfer-channel")
@@ -201,100 +242,45 @@ pub fn connector(state: ConnectorState, cx: &mut App) -> AnyElement {
         .h(px(layout::CONNECTOR_H))
         .flex_none()
         .child(
-            div()
-                .absolute()
-                .top(px(0.))
-                .left(px(0.))
-                .right(px(0.))
-                .h(px(1.))
-                .bg(rgba(EDGE, 0.35)),
-        )
-        .child(
-            div()
-                .absolute()
-                .bottom(px(0.))
-                .left(px(0.))
-                .right(px(0.))
-                .h(px(1.))
-                .bg(rgba(LABEL, 0.3)),
-        )
-        .child(
-            div()
-                .absolute()
-                .top(px(5.))
-                .left(px(3.))
-                .right(px(11.))
-                .h(px(2.))
-                .bg(colour),
-        )
-        .child(
-            div()
-                .absolute()
-                .top(px(0.))
-                .right(px(3.))
-                .text_size(px(11.))
-                .text_color(colour)
-                .child("›"),
+            img(connector_images()[index].clone())
+                .w(px(layout::CONNECTOR_W))
+                .h(px(layout::CONNECTOR_H)),
         )
         .into_any_element()
 }
 
-/// The single recessed graphite instrument strip: lamp, one primary line,
-/// optional secondary line, the one progress bar and the one action group.
+/// The integrated action area: no fill, no border, no lamp. It keeps a 56 px
+/// layout region on the common metal, with status text left and one action
+/// group right. One optional very light hairline separates it from the rows
+/// above; everything else is the chassis material from `metal.rs`.
 pub fn status_display(
     primary: &str,
     secondary: Option<&str>,
-    lamp: Lamp,
     progress: Option<AnyElement>,
     actions: Vec<AnyElement>,
     cx: &mut App,
 ) -> AnyElement {
     let theme = cx.theme().clone();
-    let colour = match lamp {
-        Lamp::Neutral => rgba([150, 155, 160, 255], 1.),
-        Lamp::Amber => hsla(theme.colors.warning),
-        Lamp::Blue => hsla(theme.colors.focus_ring),
-        Lamp::Green => hsla(theme.colors.success),
-        Lamp::Red => hsla(theme.colors.error),
-    };
     div()
         .id("status-strip")
         .debug_selector(|| "status-strip".to_string())
+        .relative()
         .w_full()
         .h(px(layout::STATUS_H))
         .flex_none()
-        .overflow_hidden()
-        .border_1()
-        .border_color(rgba(EDGE, 1.))
-        .bg(gpui::linear_gradient(
-            180.,
-            gpui::linear_color_stop(rgba([72, 78, 84, 255], 1.), 0.),
-            gpui::linear_color_stop(rgba([55, 61, 67, 255], 1.), 1.),
-        ))
         .flex()
         .items_center()
         .gap(px(10.))
         .px(px(12.))
-        // Inner bevel, inside the outside border.
         .child(
             div()
                 .absolute()
-                .top(px(1.))
-                .left(px(1.))
-                .right(px(1.))
+                .top(px(0.))
+                .left(px(0.))
+                .right(px(0.))
                 .h(px(1.))
-                .bg(rgba(EDGE, 0.55)),
+                .bg(hsla(theme.colors.text).opacity(0.07)),
         )
-        .child(
-            div()
-                .absolute()
-                .bottom(px(1.))
-                .left(px(1.))
-                .right(px(1.))
-                .h(px(1.))
-                .bg(rgba(LABEL, 0.12)),
-        )
-        .child(div().w(px(10.)).h(px(10.)).rounded_full().bg(colour).flex_none())
         .child(
             div()
                 .flex_1()
@@ -305,29 +291,20 @@ pub fn status_display(
                 .child(
                     div()
                         .truncate()
-                        .text_color(rgba([236, 240, 242, 255], 1.))
+                        .text_color(hsla(theme.colors.text))
                         .child(SharedString::from(primary.to_string())),
                 )
                 .children(secondary.map(|s| {
                     div()
                         .truncate()
                         .text_size(px(theme.type_.size_small))
-                        .text_color(rgba([180, 190, 198, 255], 1.))
+                        .text_color(hsla(theme.colors.text_secondary))
                         .child(SharedString::from(s.to_string()))
                 })),
         )
         .children(progress.map(|p| div().w(px(110.)).flex_none().child(p)))
         .children(actions)
         .into_any_element()
-}
-
-#[derive(Clone, Copy)]
-pub enum Lamp {
-    Neutral,
-    Amber,
-    Blue,
-    Green,
-    Red,
 }
 
 #[cfg(test)]
@@ -339,8 +316,21 @@ mod tests {
         // Compilation-level reminder: only the reserved readiness colours are
         // used for blue/green; every other material detail is neutral.
         let _ = rgba(LABEL, 1.0);
+        let _ = ConnectorState::Ready;
         let _ = ConnectorState::Success;
-        let _ = Lamp::Blue;
+    }
+
+    #[test]
+    fn the_transfer_arrow_is_geometry_not_a_text_glyph() {
+        let svg = String::from_utf8(connector_svg(CONNECTOR_COLOURS[1])).unwrap();
+        assert!(svg.contains("<path"));
+        assert!(!svg.contains("<text"));
+        assert!(!svg.contains("›"));
+        assert_eq!(
+            svg.matches("fill=\"#20262b\"").count(),
+            1,
+            "one engraved shadow"
+        );
     }
 
     #[test]
@@ -354,9 +344,13 @@ mod tests {
     }
 
     #[test]
-    fn the_layout_constants_still_compose_a_680_px_row() {
-        let row = layout::RACK_W + layout::ROW_GAP + layout::CONNECTOR_W + layout::ROW_GAP + layout::SD_W;
+    fn the_layout_constants_compose_a_690_px_row() {
+        let row =
+            layout::RACK_W + layout::ROW_GAP + layout::CONNECTOR_W + layout::ROW_GAP + layout::SD_W;
+        assert_eq!(row, 690.);
         assert_eq!(row, layout::CONTENT_W);
+        assert_eq!(layout::CONNECTOR_W, 52.);
+        assert_eq!(layout::CONNECTOR_H, 14.);
         let slots = 3. * composite::CARTRIDGE_SLOT as f32 + 2. * layout::SLOT_GAP;
         assert_eq!(slots, layout::RACK_W - 2. * layout::SLOT_GAP);
     }

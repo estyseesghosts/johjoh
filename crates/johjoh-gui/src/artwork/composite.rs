@@ -61,7 +61,10 @@ pub fn cartridge_svg(icon_png: &[u8]) -> Option<Vec<u8>> {
     if !NDS_CART_SVG.contains(GAME_ART_ANCHOR) {
         return None;
     }
-    let data = format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(icon_png));
+    let data = format!(
+        "data:image/png;base64,{}",
+        base64::engine::general_purpose::STANDARD.encode(icon_png)
+    );
     let replacement = format!(
         r#"<g id="game-artwork" clip-path="url(#game-label-clip)"><image x="45.57" y="86.8" width="286.53" height="256.35" preserveAspectRatio="xMidYMid meet" image-rendering="pixelated" style="image-rendering:pixelated" href="{data}"/></g>"#
     );
@@ -69,15 +72,70 @@ pub fn cartridge_svg(icon_png: &[u8]) -> Option<Vec<u8>> {
     Some(slot_sized(&composed, CARTRIDGE_SLOT).into_bytes())
 }
 
-/// Put the final path component on the SD card's inset blue label, not on the
-/// plastic shell. The full display path belongs in Log, never below the card.
+/// Usable width of the authored inset label, in SVG user units (the label is
+/// about 145 units wide; leave a little clearance on each side).
+pub const SD_LABEL_BUDGET: f32 = 128.0;
+const SD_LABEL_FONT: f32 = 15.0;
+
+fn char_width(c: char) -> f32 {
+    match c {
+        'i' | 'l' | 'j' | '.' | ',' | ':' | ';' | '\'' | ' ' => 0.32,
+        'm' | 'w' | 'M' | 'W' => 0.90,
+        c if c.is_uppercase() || c.is_ascii_digit() => 0.68,
+        c if !c.is_ascii() => 0.95,
+        _ => 0.55,
+    }
+}
+
+/// Conservative width estimate in SVG user units. Short names are returned
+/// unchanged; long ones get a deliberate middle ellipsis so recognisable
+/// beginning and ending portions survive. The clip path is never used to
+/// truncate by accident.
+pub fn fit_sd_label(name: &str, budget: f32) -> String {
+    let width = |s: &str| s.chars().map(char_width).sum::<f32>() * SD_LABEL_FONT;
+    if width(name) <= budget {
+        return name.to_string();
+    }
+    let half = (budget - width("…")) / 2.0;
+    let chars: Vec<char> = name.chars().collect();
+    let mut left = String::new();
+    let mut left_units = 0.0;
+    for c in &chars {
+        let units = char_width(*c) * SD_LABEL_FONT;
+        if left_units + units > half {
+            break;
+        }
+        left_units += units;
+        left.push(*c);
+    }
+    let mut right = String::new();
+    let mut right_units = 0.0;
+    for c in chars.iter().rev() {
+        let units = char_width(*c) * SD_LABEL_FONT;
+        if right_units + units > half {
+            break;
+        }
+        right_units += units;
+        right.insert(0, *c);
+    }
+    let fitted = format!("{left}…{right}");
+    if left.is_empty() || right.is_empty() {
+        // Extreme narrow budgets: keep the ellipsis and the most legible end.
+        return format!("…{}", chars.last().unwrap());
+    }
+    fitted
+}
+
+/// Put the fitted final path component on the SD card's inset blue label.
+/// The full display path belongs in the tooltip and Log, never below the card.
 pub fn sd_card_svg(name: &str) -> Option<Vec<u8>> {
     if !SD_CARD_SVG.contains(SD_LABEL_ANCHOR) {
         return None;
     }
+    let fitted = fit_sd_label(name, SD_LABEL_BUDGET);
     let text = format!(
-        "<text id=\"destination-name\" x=\"202.2\" y=\"148\" text-anchor=\"middle\" font-family=\"sans-serif\" font-size=\"15\" font-weight=\"bold\" fill=\"#123a63\">{}</text>\n    {}",
-        escape_xml(name),
+        "<text id=\"destination-name\" x=\"202.2\" y=\"148\" text-anchor=\"middle\" font-family=\"Lato, sans-serif\" font-size=\"15\" font-weight=\"bold\" fill=\"#123a63\">{}</text>\n    {}",
+        escape_xml(&fitted),
         SD_LABEL_ANCHOR
     );
     let composed = SD_CARD_SVG.replacen(SD_LABEL_ANCHOR, &text, 1);
@@ -173,7 +231,11 @@ mod tests {
         }
         assert_eq!(cache.len(), 3);
         let before = cache.image(2).unwrap().id();
-        assert_eq!(cache.compose(2, &icon()).unwrap().id(), before, "a cache hit must not rebuild");
+        assert_eq!(
+            cache.compose(2, &icon()).unwrap().id(),
+            before,
+            "a cache hit must not rebuild"
+        );
 
         cache.invalidate(2);
         assert!(cache.image(2).is_none());
@@ -192,5 +254,24 @@ mod tests {
         assert!(svg.contains("clip-path=\"url(#label-clip)\""));
         assert!(svg.contains("width=\"150\" height=\"150\""));
         assert!(!svg.contains("A&B <Games>"));
+    }
+
+    #[test]
+    fn destination_labels_are_fitted_not_clipped() {
+        assert_eq!(fit_sd_label("johjoh-test", SD_LABEL_BUDGET), "johjoh-test");
+        let long = "a-very-long-destination-name-that-would-never-fit";
+        let fitted = fit_sd_label(long, SD_LABEL_BUDGET);
+        assert!(fitted.contains('…'));
+        assert!(
+            fitted.starts_with("a-very") && fitted.ends_with("fit"),
+            "{fitted}"
+        );
+        assert!(fitted.chars().count() < long.chars().count());
+        let unicode = fit_sd_label("Pokémon-セーブ-データ-長い名前", SD_LABEL_BUDGET);
+        assert!(unicode.contains('…'));
+        let windows_component =
+            fit_sd_label("long-windows-folder-name with spaces", SD_LABEL_BUDGET);
+        assert!(windows_component.contains('…'));
+        assert_eq!(fit_sd_label("A&B <Games>", SD_LABEL_BUDGET), "A&B <Games>");
     }
 }

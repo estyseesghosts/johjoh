@@ -29,7 +29,12 @@ fn alpha(state: PictorialState) -> f32 {
 fn install_image() -> Arc<Image> {
     static IMAGE: OnceLock<Arc<Image>> = OnceLock::new();
     IMAGE
-        .get_or_init(|| Arc::new(Image::from_bytes(ImageFormat::Svg, slot_sized(NDS_CART_SVG, 32).into_bytes())))
+        .get_or_init(|| {
+            Arc::new(Image::from_bytes(
+                ImageFormat::Svg,
+                slot_sized(NDS_CART_SVG, 32).into_bytes(),
+            ))
+        })
         .clone()
 }
 
@@ -88,7 +93,10 @@ mod tests {
         let source = include_str!("icons.rs");
         let markup = ["<", "svg"].concat();
         let gradient = ["linear", "Gradient"].concat();
-        assert!(!source.contains(&markup), "pictograms come from the canonical assets");
+        assert!(
+            !source.contains(&markup),
+            "pictograms come from the canonical assets"
+        );
         assert!(!source.contains(&gradient), "no hand-drawn substitutes");
     }
 }

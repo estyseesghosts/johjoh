@@ -24,7 +24,8 @@ pub const GAME_ART_ANCHOR: &str = r#"<g id="game-artwork" clip-path="url(#game-l
 /// The group in `SD_CARD_SVG` whose clip matches the inset label; the
 /// destination name is inserted here so it sits on the blue paper, not on the
 /// plastic shell.
-pub const SD_LABEL_ANCHOR: &str = r##"<use xlink:href="#label" fill="none" stroke="url(#label-edge)" stroke-width=".85"/>"##;
+pub const SD_LABEL_ANCHOR: &str =
+    r##"<use xlink:href="#label" fill="none" stroke="url(#label-edge)" stroke-width=".85"/>"##;
 
 #[cfg(test)]
 mod tests {
@@ -40,14 +41,21 @@ mod tests {
         assert_eq!(count(NDS_CART_SVG, r#"id="game-label-clip""#), 1);
         assert_eq!(count(NDS_CART_SVG, GAME_ART_ANCHOR), 1);
         assert!(NDS_CART_SVG.contains("Artwork bounds: x=45.57 y=86.8 width=286.53 height=256.35"));
-        assert!(!NDS_CART_SVG.contains("data:image/png;base64"), "the source must stay un-composited");
+        assert!(
+            !NDS_CART_SVG.contains("data:image/png;base64"),
+            "the source must stay un-composited"
+        );
     }
 
     #[test]
     fn sd_card_keeps_its_inset_label_hook() {
         assert_eq!(count(SD_CARD_SVG, r#"id="label-decoration""#), 1);
         assert_eq!(count(SD_CARD_SVG, SD_LABEL_ANCHOR), 1);
-        assert_eq!(count(SD_CARD_SVG, "<text"), 0, "the source must not contain a baked-in label");
+        assert_eq!(
+            count(SD_CARD_SVG, "<text"),
+            0,
+            "the source must not contain a baked-in label"
+        );
     }
 
     #[test]
@@ -55,7 +63,10 @@ mod tests {
         assert!(CONSOLE_PNG.starts_with(&[137, 80, 78, 71, 13, 10, 26, 10]));
         let width = u32::from_be_bytes(CONSOLE_PNG[16..20].try_into().unwrap());
         let height = u32::from_be_bytes(CONSOLE_PNG[20..24].try_into().unwrap());
-        assert_eq!(width, height, "the toolbar must not distort the console art");
+        assert_eq!(
+            width, height,
+            "the toolbar must not distort the console art"
+        );
     }
 
     #[test]
