@@ -62,53 +62,89 @@ State rules:
 
 ## 3. Visual contract (numbers)
 
-The implementer may optically adjust the numbers below by a few pixels during
-the dedicated visual pass, but may **not** redesign the composition. This is
-the locked composition for the visual refinement pass described in
-`docs/21-applicance-ui-refine.txt`; the product contract above still wins on
-behaviour.
+These numbers are the **starting implementation contract**, not a range to
+reinterpret optically. This is the locked composition for the final visual
+correction pass described in `docs/22-appliance-ui-refine.txt`; the product
+contract above still wins on behaviour. Do not redesign product behaviour in
+this pass.
 
-- Fixed Aqua-Light utility window, approximately **820 × 560** logical px,
-  fixed-size, Light only. Silvestris owns the Aqua title bar and window chrome.
+- Fixed Aqua-Light utility window, **800 × 480 logical px**, fixed-size, Light
+  only. Silvestris owns the Aqua title bar and window chrome. The same frame
+  applies to Log.
 - Labelled pictorial toolbar (`IconAndLabel`, non-customizable) with exactly
-  two items: Install and Log. Install is selected at startup. Pictograms are
-  small full-colour skeuomorphic derivatives, redrawn for their 32 × 32 slot.
+  two modes: **Install and Log only**. Install is selected at startup. The Install
+  pictogram is the canonical `nds-cart.svg` rendered at 32 × 32; the Log
+  pictogram is `docs/console.png` rendered at 32 × 32 with its aspect ratio and
+  transparency intact. No hand-drawn substitutes.
 - **18 px** outer body inset on every side. The whole body below the toolbar
   is **one brushed-metal appliance surface**: a deterministic soft grey
-  gradient, near-horizontal low-contrast streaks, a 1 px upper highlight and
+  gradient, barely visible low-contrast streaks, a 1 px upper highlight and
   lower seam. It is never a white document area, and Silvestris themes are
   not modified to produce it.
-- Visual hierarchy, top to bottom: pictorial toolbar → cartridge rack and SD
-  card on one device deck → display-scaling control → compact status/action
-  strip. No permanent Build Log pane, no giant bordered group boxes, no
-  two-column dashboard, no cards inside cards, no extra sidebar or wizard.
-- The device deck owns most of the body: deck ≈ **285–310 px** tall; cartridge
-  rack ≈ **470 px** wide; transfer channel ≈ **50–60 px**; SD region ≈
-  **150–165 px** wide. Each loaded cartridge shares one fixed footprint ≈
-  **140–150 px square** including caption/shadow, regardless of how many games
-  are loaded. The SD card's visible body is ≈ **150–165 px** and never shifts
-  between states.
-- The **display-scaling row** is ≈ **50–55 px** tall, directly beneath the
-  deck: one equal-width three-segment control (`1×`, `1.25×`, `2×`, default
-  `1.25×`) plus a single short availability line. No per-cartridge controls.
-- Beneath that, one recessed graphite **status/action strip** ≈ **56–64 px**
-  tall: round lamp, one primary line, optional one-line secondary text,
-  progress when needed, and the single Install / Cancel action bound tightly
-  at the far right. `Open Folder` may appear immediately left of Install after
-  success. There is no separate footer status bar and no oversized result
-  panel.
+- Visual hierarchy, top to bottom: pictorial toolbar → cartridge rack →
+  engraved transfer groove → SD card → compact Display control → compact
+  graphite status/action strip. No permanent Build Log pane, no giant
+  bordered group boxes, no two-column dashboard, no cards inside cards, no
+  extra sidebar or wizard.
+- The fixed composition is **vertically centered in the body**, never pinned
+  to the top with unused space left underneath. Use ~10 px between the device
+  row and the scale section, then ~10 px between the scale section and the
+  status strip, with ≥12 px optical breathing room at the top and bottom. Any
+  leftover pixels after toolbar metrics are distributed above and below the
+  appliance, never added to the tray.
+- The device row and the scaling region share one **680 px-wide centered
+  parent**, so their left edges align. The device row is ~210 px high and
+  contains exactly, in order: **460 px** rack, **14 px** gap, **42 px**
+  connector, **14 px** gap, **150 px** SD device. No `flex_1()` and no
+  16 px generic gap in this mechanism.
+- The tray is a shallow **460 × 200 px** equipment bay: three **140 × 140 px**
+  cartridges plus two 10 px gaps leave 10 px at each side. Cartridges are
+  vertically centered in the tray. The tray reads as a recess in the same
+  chassis (8–12% luminance difference), with no rounded corners, no title, no
+  inner panel per cartridge and **no `johjoh` engraving**.
+- The **display-scaling row** is ~**52 px** high, directly beneath the device
+  row: `Display:` in regular system text, then a compact three-segment control
+  at **62–64 px per segment** (`1×`, `1.25×`, `2×`, default `1.25×`), then a
+  short description that changes with the selected scale. At most one small
+  secondary line states Sinjoh's lack of scaling. No per-cartridge controls,
+  no 120 px segments, no technical `field_scale` wording.
+- Beneath that, one recessed graphite **status/action strip** is exactly
+  **56 px** high: round lamp, one primary line aligned to a fixed baseline,
+  optional one-line secondary text, the single ~110 px progress bar, and the
+  one Install / Cancel action bound tightly at the far right. `Open Folder`
+  may appear immediately left of Install after success. There is no separate
+  footer status bar and no oversized result panel.
 - Canonical artwork is the authored SVG source: a dark NDS cartridge with an
   injected authentic ROM icon in its `game-artwork` clip, and the blue SD card
   with the destination name on its inset label. Those SVGs are embedded in the
-  binary and are the only source of those shapes. The recessed channel between
-  rack and SD is one small groove with an arrowhead: neutral / blue / active /
-  green, never three parallel connectors.
+  binary and are the only source of those shapes. Dimming is applied to the
+  **image element's alpha**, never a rectangular overlay behind a transparent
+  asset. The recessed channel between rack and SD is one small 42 × 12-ish
+  groove with a single arrowhead: neutral / blue / active / green; it is a
+  static engraving, never a second progress control, animation or orange
+  warning state.
 - HIG-09 spacing baseline: 8 px between closely related controls, ~12 px
   around separators/groups, ~18 px window margins; then optically tune the
-  bespoke deck. Blue/green is reserved for selection/readiness/success. No
-  high-contrast repeating stripes, no rounded-card parody, no giant
+  bespoke device row. Blue/green is reserved for selection/readiness/success.
+  No high-contrast repeating stripes, no rounded-card parody, no giant
   whitespace, no emoji or SF Symbols, no fake metal title bar, no animated
   grain.
+
+### Locked visual rules for this pass
+
+1. No large grey card around the rack; it is a shallow recess in the metal.
+2. No permanent filesystem path below the SD card. The destination name lives
+   on the authored SD label; the full path is available only in Log (or a
+   tooltip), never as a second visible line.
+3. No `johjoh` engraving in the tray.
+4. No rectangular backgrounds behind transparent SVG assets, in any state.
+5. Exactly one progress indicator: `status-progress`. The transfer groove has
+   no `ProgressIndicator` and no `channel-progress` selector.
+6. No inline `Add Game…` text on a cartridge label. `Add Game…` is the caption
+   below the blank cartridge; drag-over changes it to `Drop ROM`.
+7. Compact display selector and compact status/action strip at the exact
+   heights above.
+8. Install and Log are the only toolbar modes.
 
 ## 4. Source-level definition of done
 
@@ -132,23 +168,33 @@ complicate the appliance.
 
 The visual pass is separate from implementation. On a desktop with a display,
 capture and compare these states against the iSync/equalizer and MacTheRipper
-references: empty; HG checking; HG ready; HG+SS ready; HG+SS+PT ready;
-Platinum-only with disabled scaling; mixed Platinum/Kohjoh with its one-line
-warning; destination absent/present; 1×/1.25×/2× selected; installing and
-downloading; success; failure; Log; inactive window; and a long destination
-name. Check 100%, 125%, 150% and 200% display scaling on Windows.
+references: empty; one HG ready; HG+SS; HG+SS+PT with Add Game visible;
+Platinum only; mixed Kohjoh/Sinjoh; installing; success; failure; Log; and
+inactive window. Also test a long destination name and 100%, 125%, 150% and
+200% display scaling on Windows.
 
-The gate is: no unexplained whitespace over ~18 px, no large plain-white
-surface, no large featureless grey panel, fixed status baseline, three
-cartridges that never resize or overlap, visibly different and pixel-sharp
-HG/SS/PT icons, an SD card that never shifts, stationary low-contrast metal
-grain, matched pictogram weight, no rounded web card, crisp nearest-neighbour
-icon blocks, a scaling explanation that never wraps awkwardly, and blue/green
-reserved for selection/readiness/success.
+Reject the pass if any of these remain: rectangular backgrounds around the
+transparent cartridges or SD card; more than one progress bar; a permanent
+full filesystem path; `Add Game…` printed inside the cartridge; a giant empty
+tray; more than ~25 px unexplained bottom whitespace; a 360+ px scale selector;
+visible ruled-paper streaking; a status strip visually heavier than the
+cartridge mechanism; Install text detached from its circular button; or the
+hand-drawn toolbar pictograms.
+
+Compare the visual hierarchy in this order: toolbar first, then cartridge rack
+→ engraved transfer groove → SD card as the main object, then the compact
+Display control, then the graphite status strip. If the eye goes to the strip
+or to a giant grey rectangle before the cartridges, the hierarchy is wrong.
+The gate also requires: the fixed 56 px status baseline, three cartridges that
+never resize or overlap, pixel-sharp HG/SS/PT icons, an SD card that never
+shifts, stationary near-invisible metal grain, and blue/green reserved for
+selection/readiness/success.
 
 Headless tests cover dispatch, the stable game order, the three-candidate cap,
 compositor cache invalidation, the scale mapping/availability, hook survival in
-both SVGs, the fixed 60 px status baseline at four display scale factors, and
-the absence of a second log pane. They cannot prove native panels, Explorer
-drops, the inactive-window toolbar, or actual rasterisation quality; those stay
-manual checks.
+both SVGs, the fixed 56 px status baseline at four display scale factors, the
+layout geometry (680 px row, 460 × 200 rack, 42 px connector, 56 px status),
+the single `status-progress` selector, the absence of `channel-progress`, the
+absence of rectangular dim overlays, and the absence of a second log pane.
+They cannot prove native panels, Explorer drops, the inactive-window toolbar,
+or actual rasterisation quality; those stay manual checks.

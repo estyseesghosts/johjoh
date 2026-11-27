@@ -1,0 +1,200 @@
+I re-read the pushed tree. This plan is against **Johjoh `418e94f`**. The underlying appliance refactor is already substantially correct: the GUI is decomposed, Silvestris is current, Open/Save panels are in use, the three-ROM cap exists, the authentic ROM icon compositor works, field scaling is implemented transactionally, and the obsolete packaging choices are gone.
+
+The remaining problem is the **rendering composition itself**. There are also two concrete implementation mistakes behind what you are seeing:
+
+- `views/install.rs` calls `app.progress()` for the transfer connector at lines 117–122 and calls it again for the real status progress bar at line 175. The connector is therefore literally a second progress bar.
+- `artwork/mod.rs` dims transparent cartridge artwork by laying an opaque rectangular `bg(...)` over the entire 132×132 image box. During an install, that produces the ugly dark squares visible behind HG, SS and the Add Game cartridge.
+
+`console.png` is **not yet present in commit `418e94f`**, so the toolbar task below assumes it will appear specifically as `docs/console.png`. The implementer must not invent a substitute.
+
+1. **Freeze this as the final visual correction pass and update the appliance specification before touching rendering.**  
+   **Deliverables:** Update `docs/20-appliance-ui.md` so its numeric layout contract matches this pass rather than the now-obsolete 820×560/300 px deck design. Change the target window to **800×480 logical px**. Define a centered **680 px-wide device row** composed of: 460 px cartridge tray, 14 px gap, 42 px transfer channel, 14 px gap, 150 px SD card. Define the tray as **460×200 px**. Define cartridge artwork as **140×140 px**. Define the scaling region as roughly **52 px high**, and the status strip as **56 px high**. The whole fixed composition should be vertically centered inside the body rather than pinned to the top with unused space left underneath.
+
+   Correct the stale reference in `docs/20-appliance-ui.md` to the nonexistent `docs/21-applicance-ui-refine.txt`; either create a correctly named refinement document if one is actually useful, or remove that reference. Do not leave the normative spec pointing at a file that does not exist.
+
+   Lock these visual rules in writing: no large grey card around the rack; no permanent filesystem path below the SD card; no `johjoh` engraving in the tray; no rectangular backgrounds behind transparent SVGs; exactly one progress indicator; no inline `Add Game…` text on the cartridge label; compact display selector; compact status/action strip; Install/Log are the only toolbar modes.
+
+   **Avoidables:** Do not let the implementer “optically reinterpret” the layout while coding. Do not accept a range such as “roughly 700–900 wide.” These dimensions are the starting implementation contract. Do not redesign product behavior during this pass.
+
+   **Regression traps:** The current normative document still describes a 285–310 px device deck and the current window is hard-coded to 840×600, so failing to update the contract first will cause tests and implementation comments to defend the bad proportions. [Current appliance contract](https://github.com/estyseesghosts/johjoh/blob/418e94f430fd3434ccdda9667ea9a71f6d6615d4/docs/20-appliance-ui.md) [Current 840×600 window](https://github.com/estyseesghosts/johjoh/blob/418e94f430fd3434ccdda9667ea9a71f6d6615d4/crates/johjoh-gui/src/main.rs#L25-L26)
+
+2. **Delete the second progress indicator completely; leave only a static transfer groove between cartridges and SD.**  
+   **Deliverables:** In `views/install.rs`, remove `channel_progress` entirely. There must be only one call to `app.progress()` on the Install page: the one used by the graphite status strip. Change `artwork::connector` from `connector(state, progress, cx)` to `connector(state, cx)`.
+
+   Simplify the connector to one **42×12-ish recessed groove**, not a miniature progress-control enclosure. It should consist of a dark 1 px upper line, pale 1 px lower highlight, a 2 px central rule, and one small arrowhead. State changes only affect the central rule/arrow colour: neutral grey when incomplete; Aqua blue when ready; slightly stronger Aqua blue while installing; muted green after success. There is **no barber pole, no animation, no `ProgressIndicator`, and no warning-orange progress state** in this connector.
+
+   Remove the `"channel-progress"` ID and any code/tests referring to it. Keep `"status-progress"` as the sole installation progress control.
+
+   **Avoidables:** Do not replace the second progress bar with a custom animated progress bar. Do not put a rectangle behind the groove. Do not make it a button. Do not remove the visual cartridge→destination relationship entirely; retain the quiet engraved arrow/groove.
+
+   **Regression traps:** `app.progress()` returns a `ProgressIndicator` even when its fraction is `None`, which is why the connector turns into the large barber-pole control seen in the screenshot. Merely reducing its width will not solve this. Delete the call. [Duplicate connector progress in `install.rs`](https://github.com/estyseesghosts/johjoh/blob/418e94f430fd3434ccdda9667ea9a71f6d6615d4/crates/johjoh-gui/src/views/install.rs#L107-L123) [Real status progress](https://github.com/estyseesghosts/johjoh/blob/418e94f430fd3434ccdda9667ea9a71f6d6615d4/crates/johjoh-gui/src/views/install.rs#L169-L175) [Current connector implementation](https://github.com/estyseesghosts/johjoh/blob/418e94f430fd3434ccdda9667ea9a71f6d6615d4/crates/johjoh-gui/src/artwork/mod.rs#L176-L226)
+
+3. **Fix the rectangular dimming bug around every transparent hardware asset before doing any further layout tuning.**  
+   **Deliverables:** Remove the full-box `bg(...)` overlays used to dim cartridge SVGs in `artwork::cartridge()` and `artwork::empty_cartridge()`. The dark 132×132 squares visible in the screenshot are not part of the SVG—they are generated by Johjoh.
+
+   Dimming must preserve the SVG's transparent alpha. Apply opacity to the **image element itself**, not a rectangular child layered over its transparent bounds. A good starting policy is: verified idle cartridge = 1.0 opacity; verified while installing = ~0.82; checking blank cartridge = ~0.72; failed cartridge = ~0.78 while its caption/status carries the red error semantics; empty Add cartridge = ~0.60–0.68. Do the same for the unchosen SD card: dim the image, not a rectangular area behind it.
+
+   Keep the authored SVG shadows. They should float naturally over the metal surface without any square backing.
+
+   **Avoidables:** No translucent black `div()` covering the image's bounding rectangle. No CSS/GPUI rectangular tinting. Do not alter `nds-cart.svg` to bake separate idle/checking versions.
+
+   **Regression traps:** The bug is easiest to miss in a normal ready-state screenshot because `cartridge()` only applies the large overlay to a verified cartridge when `dim == true`; your current screenshot is an install state, so it exposes the mistake. Test both idle and active-install states. The empty cartridge always receives its rectangular overlay today and must also be fixed. [Current cartridge overlay](https://github.com/estyseesghosts/johjoh/blob/418e94f430fd3434ccdda9667ea9a71f6d6615d4/crates/johjoh-gui/src/artwork/mod.rs#L45-L91) [Current empty-cartridge overlay](https://github.com/estyseesghosts/johjoh/blob/418e94f430fd3434ccdda9667ea9a71f6d6615d4/crates/johjoh-gui/src/artwork/mod.rs#L94-L131)
+
+4. **Replace the enormous cartridge panel with one shallow 460×200 equipment tray.**  
+   **Deliverables:** In `views/install.rs`, change the rack from **470×300** to **460×200**. The tray is just deep enough for 140 px cartridges, their caption row, and sensible optical margins. Do not retain ~100 px of unused vertical grey.
+
+   Change `CARTRIDGE_SLOT` in `artwork/composite.rs` from 132 to **140**. Three cartridges plus two 10 px gaps then consume 440 px, leaving 10 px at each side inside the 460 px tray. Keep `gap(px(10.))`.
+
+   Rework `BrushedMetalSurface::recessed_plate()` so it looks like a shallow bay in the same chassis, not a `GroupBox`: no rounded corners; very low-contrast outer side edges; slightly darker top inset; subtle pale lower highlight. It should differ from the main metal by perhaps 8–12% luminance, not by becoming a giant grey card.
+
+   Remove the absolute `johjoh` engraving at the bottom-left of the tray entirely.
+
+   Vertically center the cartridges within the 200 px tray. They should appear mounted in the tray, not floating near its upper edge.
+
+   **Avoidables:** Do not put a title on the rack. Do not add an inner panel around each cartridge. Do not give the rack 30–40 px top padding. Do not use the current 300 px height anywhere else under a different constant name.
+
+   **Regression traps:** Changing `CARTRIDGE_SLOT` changes the intrinsic SVG rasterization performed by `slot_sized()`, which is desirable, but the nearest-neighbour game icon must remain crisp. Verify all three simultaneous composites after changing the raster size. [Current 470×300 rack](https://github.com/estyseesghosts/johjoh/blob/418e94f430fd3434ccdda9667ea9a71f6d6615d4/crates/johjoh-gui/src/views/install.rs#L64-L90) [Current 132 px cartridge slot](https://github.com/estyseesghosts/johjoh/blob/418e94f430fd3434ccdda9667ea9a71f6d6615d4/crates/johjoh-gui/src/artwork/composite.rs#L20-L21)
+
+5. **Correct the loaded-cartridge and Add Game slot composition.**  
+   **Deliverables:** A loaded slot should contain: 140×140 cartridge, then one compact caption row. The caption row contains the game name plus a tiny circular removal control on the same baseline. Use Silvestris `ButtonStyle::Round` with `ControlSize::Mini` and an accessible label such as `Remove HeartGold`; visually the control can contain `–`. Do not put the remove button on its own third line.
+
+   Change the empty slot completely. Render the same blank cartridge asset at ~65% image opacity. Inside its label area place only a restrained **`+`** symbol. Put **`Add Game…` underneath the cartridge** in the same caption position used for HeartGold/SoulSilver/Platinum. During drag-over, the caption changes to `Drop ROM`, and a quiet Aqua focus treatment may appear around the cartridge silhouette—but never a rectangular fill.
+
+   Keep fixed slot dimensions whether there are one, two or three games. Loaded cartridges remain in HG → SS → PT order as `ordered_roms()` already guarantees.
+
+   **Avoidables:** Do not put `"Add Game..."` inside the label. Do not put a grey square behind the blank cartridge. Do not restore a full-size `Remove` push button. Do not dynamically spread two cartridges across the full tray; slot positions must remain stable as the third game is added.
+
+   **Regression traps:** `ordered_roms()` currently keeps verified games in stable `Game::ALL` order while pending rows follow afterwards. Preserve that logic; the visual cleanup must not reintroduce completion-order shuffling. The same-game replacement and composite invalidation in `app.rs` must also remain untouched. [Current empty cartridge](https://github.com/estyseesghosts/johjoh/blob/418e94f430fd3434ccdda9667ea9a71f6d6615d4/crates/johjoh-gui/src/artwork/mod.rs#L94-L131) [Stable ordering](https://github.com/estyseesghosts/johjoh/blob/418e94f430fd3434ccdda9667ea9a71f6d6615d4/crates/johjoh-gui/src/app.rs)
+
+6. **Recompose the whole device row as one tightly connected 680 px mechanism.**  
+   **Deliverables:** In `views/install.rs`, create a fixed-width centered `device-row` of **680 px**. Its children, in order, are exactly: 460 px rack, 14 px gap, 42 px connector, 14 px gap, 150 px SD device. Do not use a generic `.gap(px(16.))` around components of unrelated widths and hope they compose.
+
+   Reduce `SD_SLOT` from 160 to **150**. The device row itself should be approximately **210 px high** and center all three components vertically. The SD card and cartridge tray should therefore occupy approximately the same visual vertical band.
+
+   Bring the SD card substantially closer to the rack than in the screenshot. The connector should visibly bridge them; there should never be a broad empty field separating the source and destination.
+
+   Give the device row and scaling region the same 680 px centered parent so their left edges are related. This removes the current situation where the scaling control starts at the extreme body left while the cartridge machinery begins much farther inward.
+
+   **Avoidables:** Do not create absolute pixel positions for HG/SS/PT individually. Use the fixed rack and slot geometry. Do not let the SD region flex-grow. Do not use `.flex_1()` anywhere in this mechanism.
+
+   **Regression traps:** Three 140 px cartridges + 20 px internal gaps = 440 px, so they fit the 460 px rack with only 10 px side margins. If an implementer casually increases the gap to 16–20 px, the third cartridge will no longer fit cleanly. Keep the numbers together as named layout constants instead of scattering literals. [Current loose 300 px device row and 16 px gaps](https://github.com/estyseesghosts/johjoh/blob/418e94f430fd3434ccdda9667ea9a71f6d6615d4/crates/johjoh-gui/src/views/install.rs#L225-L240)
+
+7. **Simplify the SD-card destination presentation and remove the permanent filesystem path.**  
+   **Deliverables:** Keep the destination name composited into the blue SD label exactly as `sd_card_svg()` already does. That is sufficient identity.
+
+   Change `artwork::sd_card()` so the text below the image is optional rather than mandatory. When no destination exists, show `Choose SD Card or Folder…` below the dimmed card. Once a destination is selected, **remove the path line entirely**. The card itself says `johjoh-test`; the full `C:\Users\...` path does not belong in the appliance view.
+
+   Preserve access to the exact path in Log. Change the destination log entry from only `file_name(&path)` to the complete display path so the information still exists when needed. A tooltip containing the complete path is also acceptable, but do not add a second visible line.
+
+   Keep the whole SD object clickable and retain the Silvestris OpenPanel behavior.
+
+   **Avoidables:** No permanent `C:\Users\...` string. No separate `Change…` button. No text field. No fake disk-capacity meter.
+
+   **Regression traps:** Do not remove the destination name from the actual SVG label. `sd_card_svg()` correctly XML-escapes it and puts it inside the authored card label; retain that code. Only remove the redundant path below. [Current redundant path in `install.rs`](https://github.com/estyseesghosts/johjoh/blob/418e94f430fd3434ccdda9667ea9a71f6d6615d4/crates/johjoh-gui/src/views/install.rs#L92-L106) [Current SD compositor](https://github.com/estyseesghosts/johjoh/blob/418e94f430fd3434ccdda9667ea9a71f6d6615d4/crates/johjoh-gui/src/artwork/composite.rs#L72-L88)
+
+8. **Rebuild the display-scale row as a compact Aqua control rather than a half-window segmented bar.**  
+   **Deliverables:** The current `.min_segment_width(120.)` makes the three choices at least 360 px wide before any labels or explanation. Replace it with **62–64 px per segment**. Add a left label **`Display:`** in regular system text.
+
+   Structure the first line as approximately:
+
+   `Display:   [ 1× ][ 1.25× ][ 2× ]    Sharp with bigger sprites.`
+
+   The description to the right changes with `app.field_scale`:
+
+   - `Sharp, wider perspective.`
+   - `Upscaled original perspective.`
+   - `Sharp with bigger sprites.`
+
+   Add a pure helper—preferably on `FieldScaleChoice` or a GUI presentation helper—that owns these three exact descriptions. Do not duplicate string matching throughout `render()`.
+
+   For HeartGold/SoulSilver only, do not show another redundant line saying the setting applies to them; the enabled control already communicates that. For mixed Kohjoh + Platinum, put one small secondary line under the row: `Sinjoh scaling isn't available yet.` For Platinum only, disable the control and use the same line. With no verified games, it may say `Available for Kohjoh games.`
+
+   Keep 1.25× as the default. Do not change the existing safe mapping to Kohjoh's `legacy` value or the transactional config merge.
+
+   **Avoidables:** Do not use 120 px segments. Do not use the technical phrase `field_scale`. Do not create separate scaling options per cartridge. Do not make the explanatory sentence span the whole window.
+
+   **Regression traps:** `scale_availability_for()` currently combines availability and descriptive messaging. Refactor only presentation text; retain the underlying Port-based enable/disable decision. It correctly derives compatibility from `GameProfile.port`, not filenames. [Current oversized selector](https://github.com/estyseesghosts/johjoh/blob/418e94f430fd3434ccdda9667ea9a71f6d6615d4/crates/johjoh-gui/src/views/install.rs#L125-L168) [Current scaling availability logic](https://github.com/estyseesghosts/johjoh/blob/418e94f430fd3434ccdda9667ea9a71f6d6615d4/crates/johjoh-gui/src/app.rs) [Current safe Kohjoh config mapping](https://github.com/estyseesghosts/johjoh/blob/418e94f430fd3434ccdda9667ea9a71f6d6615d4/crates/johjoh-core/src/kohjoh_config.rs)
+
+9. **Retune the brushed-metal material so it reads as aluminium, not ruled grey paper.**  
+   **Deliverables:** Keep `BrushedMetalSurface` application-owned. Do not make a new Silvestris theme.
+
+   Darken the body slightly and greatly reduce the visible horizontal streaks. A suitable first pass is approximately: upper body `RGB 211/214/217`, lower body `177/181/184`; upper white glaze opacity around **0.14–0.18**, not the current 0.34; 8–10 irregular streak rows rather than 14; streak alpha **≤0.012–0.015** rather than up to 0.03. The streaks should be barely detectable when looking directly at them and effectively disappear when looking at controls.
+
+   Retune the tray material separately: upper ~190–195 grey, lower ~164–172 grey; weak outer border; dark top inset; pale lower edge. It should look machined into the same body rather than pasted on.
+
+   Preserve the single upper body highlight and bottom seam.
+
+   **Avoidables:** Do not add bitmap grain, noise, brushed-metal photographs, screw heads, or more horizontal rules. Do not touch Silvestris titlebar/toolbar chrome. Do not make the body darker than the cartridge shell.
+
+   **Regression traps:** The current 180 px-high white glaze at opacity 0.34 is largely why the upper body still reads nearly white, while the 14 explicit streaks make the surface visibly lined. Merely changing the base gradient without reducing the glaze/streak contrast will not fix it. [Current metal painter](https://github.com/estyseesghosts/johjoh/blob/418e94f430fd3434ccdda9667ea9a71f6d6615d4/crates/johjoh-gui/src/artwork/metal.rs#L43-L99) [Current recessed plate](https://github.com/estyseesghosts/johjoh/blob/418e94f430fd3434ccdda9667ea9a71f6d6615d4/crates/johjoh-gui/src/artwork/metal.rs#L102-L131)
+
+10. **Replace both toolbar pictograms with the exact requested artwork and delete the hand-authored substitutes.**  
+   **Deliverables:** Delete `install_svg()` and `log_svg()` from `artwork/icons.rs`. They are now obsolete.
+
+   For **Install**, use the canonical `crates/johjoh-gui/assets/appliance/nds-cart.svg` directly. Add a cached 32×32 toolbar rendering of `NDS_CART_SVG`; do not draw another miniature cartridge/SD combination. It should remain the blank unbranded cartridge—do not inject the currently loaded game icon into the toolbar.
+
+   For **Log**, use **`docs/console.png` exactly as supplied**. As of `418e94f`, it is not yet in GitHub; therefore the implementer must not fabricate a placeholder. Once present, embed it in the executable. Either include it directly from the docs path or copy it verbatim to a runtime asset path while retaining `docs/console.png` as the canonical source. Do not redraw it as a paper document. Render it into Silvestris's fixed 32×32 pictorial slot with its aspect ratio intact and transparent background preserved.
+
+   Retain the existing `PictorialState` state handling: enabled, inactive-window, pressed and disabled artwork must dim appropriately. Apply opacity to the artwork as a whole; do not paint a square behind either icon.
+
+   Do **not** add a Johjoh-local workaround for the dark selected toolbar tile. I verified that it comes from Silvestris's `ToolbarIconButton`: a checked pictorial command receives `theme.controls.textured.selected`. First evaluate it with the correct cartridge/CRT artwork. If the host selection treatment itself is later judged wrong against Silvestris's Aqua references, fix that in Silvestris for all pictorial toolbar toggles rather than special-casing Johjoh. [Current fake toolbar pictograms](https://github.com/estyseesghosts/johjoh/blob/418e94f430fd3434ccdda9667ea9a71f6d6615d4/crates/johjoh-gui/src/artwork/icons.rs) [Johjoh toolbar wiring](https://github.com/estyseesghosts/johjoh/blob/418e94f430fd3434ccdda9667ea9a71f6d6615d4/crates/johjoh-gui/src/commands.rs#L15-L30) [Canonical cartridge asset hook](https://github.com/estyseesghosts/johjoh/blob/418e94f430fd3434ccdda9667ea9a71f6d6615d4/crates/johjoh-gui/src/artwork/assets.rs)
+
+11. **Shrink, lighten and properly group the graphite status/action strip.**  
+   **Deliverables:** Reduce `status_display()` from **60 px to 56 px**. Lighten it modestly from the current near-black `62/69/76 → 42/48/54` gradient to approximately `72/78/84 → 55/61/67`. Keep it unmistakably graphite, but stop letting it dominate the whole window.
+
+   Add physical depth: dark 1 px inner top line and a very faint pale bottom highlight inside the existing outside border.
+
+   Keep the left status lamp at 10 px. Keep primary and secondary status aligned to one fixed left baseline. Preserve the single status progress bar at around 105–115 px wide.
+
+   Rebuild the right actions as one explicit group. Do not append `Install` text and the circular button as independent children of a parent with a generic 10 px gap. Create:
+
+   `Open Folder` — 8 px gap — `Install` — **4–5 px gap** — circular InstallerContinue control.
+
+   The word and circular control must visually read as one action. When working, that entire install group is replaced by the ordinary Cancel button. When no successful result exists, omit Open Folder entirely.
+
+   **Avoidables:** Do not move progress back out of this strip. Do not make the strip taller to fit actions. Do not create a second bottom bar. Do not make Install a giant blue push button.
+
+   **Regression traps:** Current headless tests assert a 60 px strip and will need to be deliberately changed to 56 px. Do not leave tests defending the old bad dimension. [Current status strip implementation](https://github.com/estyseesghosts/johjoh/blob/418e94f430fd3434ccdda9667ea9a71f6d6615d4/crates/johjoh-gui/src/artwork/mod.rs#L229-L290) [Current flat action construction](https://github.com/estyseesghosts/johjoh/blob/418e94f430fd3434ccdda9667ea9a71f6d6615d4/crates/johjoh-gui/src/views/install.rs#L169-L210)
+
+12. **Shrink the window and vertically compose the finished appliance instead of leaving unused body space.**  
+   **Deliverables:** Change `WINDOW_W/H` from 840×600 to **800×480**. The Install page's body should use a centered 680 px-wide content column for the device row and scale area, while the status strip may span the full body width inside the 18 px side margins.
+
+   Replace the current fixed top-stacked structure with a vertically centered composition. Use approximately 10 px between device row and scale section, then 10 px between scale section and status strip. Keep 18 px horizontal body inset and roughly 12–16 px minimum top/bottom optical breathing room.
+
+   The page should not have a 70–100 px unused region below the status strip. If exact Silvestris toolbar metrics leave a few extra pixels after switching to 800×480, distribute them above and below the appliance via centering; do not add them to the tray.
+
+   Apply the same 800×480 frame to Log. Its `Well` should simply fill the available body cleanly.
+
+   **Avoidables:** Do not make the window resizable just to avoid solving the layout. Do not hide extra space with another decorative panel. Do not use a different window size for Log.
+
+   **Regression traps:** The window remains fixed-size and `WindowFrame::fixed_size()` must remain consistent with `fixed_window_options()`. Test on Windows at 100%, 125%, 150% and 200% scaling before deciding that the 480 px height is insufficient. [Current window constants](https://github.com/estyseesghosts/johjoh/blob/418e94f430fd3434ccdda9667ea9a71f6d6615d4/crates/johjoh-gui/src/main.rs#L23-L26) [Current Install root composition](https://github.com/estyseesghosts/johjoh/blob/418e94f430fd3434ccdda9667ea9a71f6d6615d4/crates/johjoh-gui/src/views/install.rs#L212-L243)
+
+13. **Add layout-specific regression tests that enforce these corrections instead of merely checking that controls exist.**  
+   **Deliverables:** Expand the GUI scenario tests with stable debug selectors for `device-row`, `cartridge-rack`, `transfer-channel`, `scale-row`, and `status-strip`. Assert approximately: rack 460×200; connector ~42 px wide; status 56 px high; scale selector under ~200 px for the segments themselves; SD card to the right of connector; connector to the right of rack; no overlap; status below scale row.
+
+   Add a source/component test ensuring `connector()` no longer accepts or renders a `ProgressIndicator`. There must be no `"channel-progress"` selector anywhere. During an active build, `"status-progress"` is the sole progress indicator.
+
+   Add rendering-state checks for the bug that produced square cartridge backgrounds. At minimum, ensure the checking/empty/install-dim paths no longer add a rectangular background overlay. Manual capture is still required because alpha correctness is visual.
+
+   Preserve existing tests for three-ROM cap, stable ordering, compositor invalidation, field-scale mapping, transactional config merging, Log reachability and immutable install state.
+
+   Update the current status-height regression from 60 to 56 at every supported display scale. Add a test that changing the destination leaves ROMs and field scale unchanged.
+
+   **Avoidables:** Do not use screenshot-golden tests for the user's Pokémon icons. Do not weaken tests to broad ranges like “rack height between 100 and 400”. The point is to stop accidental layout drift.
+
+   **Regression traps:** The existing test `the_fixed_status_baseline_survives_every_supported_display_scale` explicitly encodes 60 px. It must change with the implementation in the same commit. [Current GUI regression tests](https://github.com/estyseesghosts/johjoh/blob/418e94f430fd3434ccdda9667ea9a71f6d6615d4/crates/johjoh-gui/src/main.rs#L54-L142)
+
+14. **Perform one mandatory final visual gate before this pass is considered finished.**  
+   **Deliverables:** Build the real Windows GUI and capture exactly these states: empty; one HG ready; HG+SS; HG+SS+PT; Add Game visible; Platinum only; mixed Kohjoh/Sinjoh; installing; success; failure; Log; inactive window. Also test a long destination name and 100/125/150/200% display scaling.
+
+   Reject the pass if **any** of these remain: rectangular backgrounds around transparent cartridges/SD; more than one progress bar; permanent full filesystem path; `Add Game…` printed inside the cartridge; giant empty cartridge tray; more than ~25 px unexplained bottom whitespace; 360+ px scale selector; visible ruled-paper streaking; status strip visually heavier than the cartridge mechanism; Install text detached from its circular button; toolbar still using the hand-drawn combined Install icon or paper Log icon.
+
+   Specifically compare the final visual hierarchy in this order: toolbar first, **cartridge rack → engraved transfer groove → SD card** as the main object, compact Display control next, graphite status strip last. If the eye goes to the graphite strip or to a giant grey rectangle before the game cartridges, the hierarchy is still wrong.
+
+   Run `cargo test --workspace --locked`, `cargo clippy --workspace --all-targets --locked -- -D warnings`, the Windows release build, and Linux build/package smoke tests after the visual gate. Do not declare the pass finished from headless tests alone.
+
+   **Avoidables:** No “we'll polish that later” items for spacing, backgrounds, icon choice, path presentation or the duplicate progress bar. Those are the purpose of this pass. Do not respond to a bad final capture by adding more decoration.
+
+   **Regression traps:** The core is now doing important things correctly—fresh runtime resolution, transactional writes, config merging, three-ROM handling and ROM-derived art. This repair pass should stay almost entirely in `johjoh-gui`; do not disturb those working core paths while fixing the appearance. [Current simplified BuildRequest](https://github.com/estyseesghosts/johjoh/blob/418e94f430fd3434ccdda9667ea9a71f6d6615d4/crates/johjoh-core/src/lib.rs#L20-L39) [Current transactional Kohjoh config implementation](https://github.com/estyseesghosts/johjoh/blob/418e94f430fd3434ccdda9667ea9a71f6d6615d4/crates/johjoh-core/src/kohjoh_config.rs)
+
+The important part is that this pass should mostly **delete visual noise and correct geometry**. The hardware assets are no longer the weak point. The current ugliness comes from the 300 px tray, rectangular alpha overlays, huge segmented control, duplicate progress bar, exposed path, oversized window, and excessively strong surface hierarchy. Fix those directly rather than layering more Aqua ornament on top.
