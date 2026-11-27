@@ -34,10 +34,11 @@ sinjoh's `builder/pack.py` for Platinum.
 | `platinum.manifest.json` | `3780eabb89c80eeba87f266d3dcb7e23c16ca1a69cc9501200cdcb98bb2990e7` | identical |
 
 Checked two ways: `cargo run --release -p johjoh-pak --example parity`
-against the oracle files, and an end-to-end `johjoh build --kind full
---art programmer --sd-root` from all three ROMs.
+against the oracle files, and an end-to-end `johjoh build --sd-root` from all
+three ROMs. (The historical `--kind full --art programmer` variant no longer
+exists; PAK parity is unaffected.)
 
-## Programmer-art forwarder CIAs
+## Forwarder CIA sections (historical programmer-art comparison)
 
 These were compared with the CIAs the ports actually released: kohjoh
 v0.0.5 (`kohjoh-gold.cia`, `kohjoh-silver.cia`) and sinjoh v0.0.2

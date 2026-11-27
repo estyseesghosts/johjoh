@@ -1,101 +1,138 @@
-# Native GUI with GPUI + Silvestris (no egui)
+# Johjoh's GUI: GPUI + Silvestris appliance
 
-## Grounded API baseline
+This document describes the implemented GUI. The product contract is
+`docs/20-appliance-ui.md`; where the two disagree, that document wins.
 
-Silvestris at `estyseesghosts/silvestris` branch `source-list-shell` SHA `d1db8f0c6cbe80e80fb1dfebbb5c78990d2b9265`:
+## Pin and ownership
 
-- Workspace pins Rust `1.98.1` and GPUI Zed commit `6b720973027999bae402df23d469026f4cced988`.
-- Consumer entry point: **call `silvestris::init(theme_preference, cx)` before window creation** (registers bundled fonts, theme state, text editing bindings).
-- Open windows via `silvestris::chrome::window_options` / `open_window`, compose with `WindowFrame`; use `Shell` where appropriate.
-- `silvestris::controls` currently contains `Button`, `RadioGroup`, `ProgressIndicator`, `TextField`, `Notice`, `Checkbox`, `ComboBox`, `PopupButton`, `SegmentedControl`, other helpers. Look at actual crate source before writing constructors.
-- Theme is active through `silvestris::ActiveTheme` and switchable via `set_theme_preference`; 4 themes Aqua Light/Dark + Geist Light/Dark.
-- Its library README explicitly states API is still evolving and native macOS/Linux validation is open. **Do not assert cross-platform parity without tests.**
-- Sample consumer `crates/silvestris-demo/src/bin/explorer.rs`, gallery at `crates/silvestris-demo/src/bin/gallery.rs`; read these for correct state management, keybindings and window composition.
+- Silvestris is pinned to the exact reviewed revision `d575f34…`
+  (`devel/sil-cocoa-fixture`); GPUI stays on Zed commit
+  `6b720973…`, Rust 1.98.1. Never use a moving branch.
+- `johjoh-gui` is the only crate that depends on `gpui`, `gpui_platform` and
+  `silvestris`. CLI and core remain headless. The GUI calls `johjoh-core`
+  directly and never shells out to the CLI.
+- Silvestris owns window chrome, toolbar, buttons, panels, sheets, focus and
+  the theme. Johjoh owns its domain state, the device-deck drawings, file-drop
+  policy and the worker boundary. Do not fork or re-implement a Silvestris
+  control. Read the pinned `docs/consumers.md` and `docs/testing.md` before
+  changing framework-facing code.
 
-## Proposed single-window layout
+## Window and composition
+
+One fixed Aqua-Light utility window, about 840×600 logical px. `silvestris::init`
+is called with `ThemePreference::explicit(ThemeId::AQUA_LIGHT)` before the
+window opens; there is no theme switcher and no dark mode. A real
+`toolbar::Toolbar` is mounted through `WindowFrame::toolbar_component` and
+uses `ToolbarDisplayMode::IconAndLabel` with exactly two command-backed,
+non-customizable pictorial toggles: `view.install` and `view.log`. Install is
+selected at startup; clicking the selected page is a no-op. Their 32×32 icons
+are supplied by `ConsumerArtwork::with_state` so normal, selected, pressed,
+inactive and disabled states all behave.
+
+The body is one appliance surface, not a two-column form:
 
 ```text
 ┌──────────────────────────────────────────────────────────┐
-│ Game Packager                      Settings · Help       │
+│ Install   Log                         (pictorial toolbar)│
 ├──────────────────────────────────────────────────────────┤
-│ Game ROM                                                 │
-│ [ Drag .nds here or Browse…                          ]   │
-│ Pokémon SoulSilver (USA) · verified                      │
-│                                                          │
-│ HOME Menu appearance                                    │
-│ (•) Original icon, localized title & composed title art  │
-│ ( ) Kohjoh/Sinjoh programmer art                         │
-│                                                          │
-│ Packaging                                                │
-│ (•) Complete SD card files + forwarder CIA               │
-│ ( ) Forwarder CIA only                                   │
-│ ( ) Game data only                                       │
-│                                                          │
-│ Destination [ C:\Users\...\SD\                      ] […] │
-│                                                          │
-│ [ Show details ▾ ]         [ Build Package ]             │
-├──────────────────────────────────────────────────────────┤
-│ Building title scene: Ho-Oh model…  ███████░░░  67%      │
+│  ┌── cartridges (≈500) ──┐  ──connector──  ┌─ SD (≈220)─┐ │
+│  │ [cart] [cart] [add]   │                │  SD CARD   │ │
+│  └───────────────────────┘                └────────────┘ │
+│  ┌──────────── recessed graphite status ───────────────┐ │
+│  │ ● Ready to install                                 │ │
+│  └────────────────────────────────────────────────────┘ │
+│                                          ( Install )     │
 └──────────────────────────────────────────────────────────┘
 ```
 
-The window should remain simple: no sidebar by default, no application-level developer tools, no file-manager clone, no splash-screen wizard. Use `WindowFrame` for native/custom window chrome; a simple centered column of Silvestris controls is sufficient. `Shell` can be used if a later version adds a persistent title preview/inspector, but the v1 GUI does **not** need Lotus's two-pane sidebar layout.
+Geometry: 18 px body inset, 12 px major vertical gaps, deck ≈330 px tall,
+≈40 px connector, status display 72–80 px, Install lower-right. The decks,
+cartridges, SD card and connector are app-owned drawings sized for their
+slots; the surrounding chrome stays quiet. See `src/artwork.rs` and
+`src/views/install.rs`.
 
-## State model
+## State and files
 
-```rust
-struct UiState {
-    selected_roms: Vec<PathBuf>,
-    inspection: Option<InspectionSummary>,
-    art_mode: ArtMode,
-    output_kind: PackageKind,
-    destination: Option<PathBuf>,
-    running: Option<JobId>,
-    progress: Option<ProgressEvent>,
-    error: Option<UiError>,
-    show_details: bool,
-    theme: ThemePreference,
-}
-```
+The old all-in-one `main.rs` is split deliberately:
 
-Keep `BuildRequest` immutable once execution begins. File selection/drag-drop changes must not mutate an active job; disable build actions or queue explicit new jobs. `Core` owns validation and filesystem changes; UI owns display/interaction state only. Persist only safe preferences (theme, destination preference with consent, last output kind) and avoid persisting full paths to users' ROMs unnecessarily.
+- `main.rs` — initialization and window creation only.
+- `app.rs` — `Johjoh` state and actions.
+- `commands.rs` — the `CommandRegistry` and toolbar command ids.
+- `views/install.rs`, `views/log.rs` — the two pages.
+- `artwork.rs` (`artwork/`) — toolbar pictograms, cartridges, SD card,
+  connector, status readout and logo.
+- `image.rs` — in-memory `Rgba8Image` → GPUI image adapter (no temp PNG).
+- `worker.rs` — off-thread jobs (unchanged boundary).
 
-## Widget mapping: concrete Silvestris API targets
+There is no `ArtMode`, `PackageKind`, `Layout`, `latest_release` flag or
+`generic_games` field. `Johjoh` holds only: loaded game rows (each with its
+verified `Inspection`, including the in-memory icon), destination, active
+page, worker state, bounded log entries and the last outcome. User-visible
+states are exactly `empty`, `checking`, `ready`, `installing`, `success`,
+`failure`.
 
-- **Browse, Build, Cancel, Open output**: `silvestris::controls::Button::new(id,label)`, `on_click`, appropriate `ButtonStyle` and `ControlSize`. Use `disabled(true)` until required state is valid.
-- **Original/Programmer, Full/CIA/Data**: `RadioGroup::new(id,label, Vec<RadioOption>)`, `.selected(Some(index))`, `.on_select(...)`. Bind to strongly typed enum state; avoid the unrelated count of named games changing radio indices.
-- **Progress**: `ProgressIndicator::new(id,label, Some(fraction))`; for unknown fraction use `None`/indeterminate mode. Stage text next to it; never claim a percentage when no stage total is known.
-- **Error notices**: `Notice`/`notice::error_banner`, plus expandable details. Present actionable text without raw stack traces by default.
-- **Text fields**: `controls::text_field` for editable destination; prefer native OS file-dialog selection to avoid invalid path entry. Remember `silvestris::init` registers editing keybinds.
-- **Preferences**: use `ThemePreference` + `set_theme_preference`, ensure theme switch doesn't destroy current selection/progress/job identity.
+## Files and drops
 
-These APIs were inspected in current source; exact signatures can change. Pin to the source commit and compile against it. Do not invent a public `FilePicker`/`DropZone` component that Silvestris currently doesn't expose. Build a tiny app-owned drop target and native OS file/folder dialog adapter if needed, perhaps using `rfd` or GPUI platform methods after verifying Windows/macOS/Linux behavior.
+Both ROM entry points call the same `add_roms()` implementation:
 
-## Background processing
+- Silvestris `OpenPanel` in Choose mode, files enabled, directories disabled,
+  multiple selection enabled, `.nds` extension policy, titled **Choose Game
+  ROMs**.
+- `ExternalPaths` drops on the cartridge area. Directories and unsupported
+  extensions are rejected before a worker is launched.
 
-- ROM hashing, PAK streaming, model rendering, makerom/bannertool and output verification execute **off the GPUI UI thread**. No synchronous `std::process::Command::output()` in `Render` or click callback.
-- Worker threads/tasks send typed progress over a bounded channel to the UI; schedule state updates through GPUI's async context/task facilities consistent with the exact pinned GPUI commit. Avoid unbounded event queues from per-file progress.
-- Cancellation sends a token and kills/reaps child packaging processes. Ensure cancellation cannot leave corrupted output or live external child processes.
-- Simultaneous jobs for different games can be planned, but simplest v1 UI serializes jobs to avoid SD output collisions; CLI may allow batching through a sequential stage queue.
-- Preview bitmap is a `ComposedScene` rendered to GPUI at 1:1 or pixel-preserving nearest filtering; the preview is produced **by the same core path** as CIA, not separate GUI recomposition.
+Accepted paths go through `johjoh_core::inspect::verify` and then
+`inspect::describe`. The decoded 32×32 banner icon is nearest-neighbour
+scaled to exactly 64×64, converted in memory to a GPUI image and drawn once at
+that size — never bilinear-filtered, never written to disk. The icon stays
+hidden until the ROM passes the hash allowlist. Replacing a game with a newly
+verified ROM replaces that game's row.
 
-## UX details
+The SD-card drawing is the destination affordance: clicking it opens a
+directory-only `OpenPanel` in window-associated Choose mode. It shows the
+folder/volume name with one truncated secondary path line; it never claims a
+card was detected. Only one panel is open at a time. Log's **Save Log…** uses
+`SavePanel` in a sheet attached to the window.
 
-- File drop of `.nds` triggers quick header read followed by async hash verification; display unverified/pending state clearly until hash confirms.
-- Multiple games: show compact queue rows with game name, source validated state, build state and conflict indicator. Do not require a sidebar for three rows.
-- Original artwork mode is disabled for generic CIA with no ROM; if selecting generic-only wizard, select game from a compact game selector.
-- Do not show title preview generated from original art until verified and composed; if pending, show neutral placeholder text. Never ship Nintendo preview thumbnails with app.
-- Error messages: invalid ROM hash, invalid title NARC, unsupported revision, makerom failure, disk full, insufficient permissions, corrupted output, mismatch with release manifest; each has distinct recovery advice.
-- Text should clearly say **"forwarder CIA"** and **"requires matching .3dsx + game data"**. Never promise a self-contained install.
-- No default online updater/telemetry; if later added, explicit opt-in and separate manifest trust chain.
+## Install and operation state
 
-## Native platform testing
+Install is enabled only with at least one verified ROM, no checking/failed
+ROM, a chosen destination and no active job. It builds one fixed
+`BuildRequest` and starts one worker job for every loaded game. Before
+starting, a `plan` conflict shows one Silvestris alert sheet — *"Johjoh is
+already installed here. Replace Johjoh's existing files?"* — whose Replace
+answer sets `overwrite_generated` for that operation only. Cancel writes
+nothing.
 
-- **Windows:** High DPI at 100%, 125%, 150%, 200%; Windows 11 light/dark; drag-drop from Explorer; file dialogs; Unicode file paths; no console window in GUI process; do not print raw paths on splash.
-- **Linux:** X11 + Wayland, file chooser/portal, font fallback, desktop entry, permissions, bundled makerom/bannertool executable bit, a clean machine outside Rust dev environment.
-- **macOS:** Arm64 and x86_64 (or universal if practical), native file dialogs, app bundle resource lookup, quarantine/notarization where release policy permits, theme changes and dock behavior.
-- **All:** cancellation, theme switching mid-build, resizing, keyboard-only navigation, focus handling, restart after failed process, progress at unknown totals, no freezes under 128 MiB streaming input.
+During the job the deck stays recognizable but subdued; status and progress
+take over. Stage events map to concise text (`FetchRelease` →
+"Downloading the latest Kohjoh release…", `ParseNitroFs` → "Reading game
+data…", `WritePak` → "Writing SoulSilver game data…", `ComposeTitle` →
+"Making HOME Menu artwork…", `AssembleCia` → "Building the HOME Menu
+forwarder…", `InspectCia` → "Checking the forwarder…", `Commit` →
+"Installing files…"). A determinate `ProgressIndicator` is used only when a
+stage supplies a total; otherwise it is indeterminate. Cancel replaces
+Install; the core's token and rollback remain authoritative.
 
-## Clear GUI/non-GUI boundary
+`worker.rs` keeps all hashing, downloading, rendering, PAK writing, tool
+execution and commit off the render thread. Input cannot change during an
+active job, and `running` is cleared exactly once on Done/Lost/error.
+Switching to Log does not interrupt the job.
 
-`gamepack-gui` is the **only** crate to depend on `gpui`, `gpui_platform` and `silvestris`. CLI must build and run headless without loading libwayland/X11 display code or fonts. Shared `gamepack-core` returns errors/events as plain Rust data.
+## Log
+
+Log is a secondary page: one recessed `Well` with the theme's mono font,
+chronological stages, release tag, verification result, outputs and errors.
+Paths are shown as filenames where possible. Only **Copy** and **Save Log…**
+sit at the bottom; there is no Clear, filter, level or console. Activity is a
+bounded `VecDeque` (≤1000 lines), not just the latest event.
+
+## Testing
+
+Use `silvestris::test_support::Scenario` with stable debug selectors for
+scenario tests (initial page, keyboard reachability, disabled Install,
+checking/failed ROMs, double activation, cancel, Log during install, conflict
+cancel/replace, success retention, panel wiring, toolbar states). Headless
+scenarios prove dispatch and layout, not native dialogs, Explorer drops or
+font rasterisation; those belong in the visual/platform gate. Check the UI at
+100%, 125%, 150% and 200% and in the inactive-window state.

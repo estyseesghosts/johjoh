@@ -1,3 +1,5 @@
+> **Historical design note.** `docs/20-appliance-ui.md` is normative for this pass. Programmer art, packaging modes, bundled runtime `.3dsx` files and theme/mode choices described below no longer exist; see `docs/09` and `docs/17` for the current CLI and release contract.
+
 # Dependency-ordered implementation backlog (ready to file as issues)
 
 Each issue includes touched areas, tasks, tests and an exit criterion. Owners/priorities are suggestions; no issues have been filed by this document.

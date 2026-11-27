@@ -1,3 +1,5 @@
+> **Historical design note.** `docs/20-appliance-ui.md` is normative for this pass. Programmer art, packaging modes, bundled runtime `.3dsx` files and theme/mode choices described below no longer exist; see `docs/09` and `docs/17` for the current CLI and release contract.
+
 # Verification and acceptance test matrix
 
 A successful `makerom` exit, a visually plausible banner, or an emulator launch is **not sufficient**. Requirements cover source-data identity, pack format, title reconstruction, CIA structure, SD layout and physical-console behavior.

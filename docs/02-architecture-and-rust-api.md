@@ -1,154 +1,122 @@
 # Rust workspace architecture, contracts and execution model
 
+This document describes the durable architecture. The current product contract
+is `docs/20-appliance-ui.md`; modes and partial builds described in older
+design notes are intentionally gone.
+
 ## Cargo workspace
 
 ```text
-gamepack/
-  Cargo.toml
-  Cargo.lock
-  rust-toolchain.toml
+johjoh/
+  Cargo.toml, Cargo.lock, rust-toolchain.toml
   crates/
-    gamepack-rom/          NDS header, FNT/FAT, overlay tables, NARC
-    gamepack-pak/          PLATPAK v1 streaming pack writer + reader
-    gamepack-art/          NDS banner, NCGR/NCLR/NSCR/NSBMD, scene compositor
-    gamepack-ctr/          SMDH, icon tiles, external 3DS tool runner, inspectors
-    gamepack-profiles/     versioned manifest, 3 supported game editions
-    gamepack-core/         orchestration, progress, atomic stages, validation
-    gamepack-cli/          CLI interface (clap)
-    gamepack-gui/          GPUI + Silvestris UI
+    johjoh-rom/          NDS header, FNT/FAT, overlay tables, NARC
+    johjoh-pak/          PLATPAK v1 streaming writer + reader
+    johjoh-art/          NDS banner, title-scene compositor, CGFX
+    johjoh-ctr/          SMDH, external tool runner, CIA inspector
+    johjoh-profiles/     fixed edition contracts + bundle manifest
+    johjoh-release/      fresh GitHub release resolution and download
+    johjoh-core/         orchestration, progress, atomic commit, validation
+    johjoh-cli/          headless CLI (clap)
+    johjoh-gui/          GPUI + Silvestris UI and app-owned artwork
   bundled/
-    templates/             redistributable generic art, RSFs
-    manifests/             versions, hashes, ROM support
-    native/                target-specific makerom + bannertool + licenses
-    game/                  verified forwarder ELFs + release 3DSX
-  tests/                   synthetic fixtures only
-  tools/                   developer parity and local-reference scripts
+    manifests/           versions, hashes, ROM support
+    native/              target-specific makerom + bannertool + licences
+    game/                forwarder ELF/RSF templates only
+    banner/              banner audio
+  tests/                 synthetic fixtures only
+  tools/                 developer parity and staging scripts
   docs/
 ```
 
-Where licensing/sourcing makes static linking inappropriate, bundle the target's portable native binaries as resources installed alongside the app. In Rust code, use `include_bytes!` only for small redistributable resources; don't embed large proprietary data or unnecessary megabytes of executable payloads into the GUI.
+There is no bundled runtime `.3dsx` and no programmer art. The installer
+downloads the current stable release on every install and only ships the
+forwarder template it personalizes with ROM-derived art. `johjoh-gui` is the
+only crate depending on GPUI/Silvestris; core and CLI stay headless.
 
-## Shared domain types (proposed, not existing)
+## Shared domain types
 
 ```rust
-#[derive(Clone, Copy, Eq, PartialEq, Hash)]
 pub enum Game { HeartGold, SoulSilver, Platinum }
 
-pub enum ArtMode { OriginalFromRom, ProgrammerArt }
-pub enum PackageKind { CiaOnly, GameDataOnly, FullSdBundle }
-
 pub struct VerifiedRom {
-    pub path: PathBuf,
-    pub game: Game,
-    pub revision: RomRevision,
-    pub sha1: [u8; 20],
-    pub length: u64,
-    pub banner_offset: u32,
+    pub path: PathBuf, pub game: Game, pub sha1: [u8; 20], pub length: u64, ...
 }
 
+// The only build input that represents product decisions.
 pub struct BuildRequest {
-    pub roms: Vec<PathBuf>, // empty only for generic CIA-only builds
-    pub game_without_rom: Option<Game>,
-    pub artwork: ArtMode,
-    pub kind: PackageKind,
-    pub destination: PathBuf,
-    pub language_override: Option<Locale>,
-    pub replace_generated: ReplacePolicy,
+    pub roms: Vec<PathBuf>,           // one to three verified ROMs
+    pub destination: PathBuf,         // SD-root tree always
+    pub overwrite_generated: bool,    // explicit consent, not persisted
+    pub title_image: Option<PathBuf>, // developer CLI diagnostic only
+    pub dry_run: bool,
 }
 
 pub enum Stage {
-    VerifyRom, ParseNitroFs, WritePak, ReadBanner,
-    DecodeTitleResources, ComposeTitleFrame, WriteSmdh,
-    MakeBanner, AssembleCia, InspectOutputs, PublishOutputs,
+    VerifyRom, ParseNitroFs, WritePak, VerifyPak, ReadBanner,
+    ComposeTitle, WriteSmdh, AssembleCia, InspectCia, StageApp,
+    FetchRelease, Commit, Done,
 }
 
-pub struct ProgressEvent {
-    pub job_id: Uuid,
-    pub game: Game,
-    pub stage: Stage,
-    pub bytes_done: u64,
-    pub bytes_total: Option<u64>,
-    pub note: String,
-}
+pub struct Event { pub game: Option<Game>, pub stage: Stage,
+                   pub done: u64, pub total: Option<u64>, pub note: String }
 ```
 
-Avoid status events for every tiny file; batch progress for UI responsiveness. All worker outputs should be structured results or errors, not text parsing of print statements. Native process stderr is captured as diagnostics and mapped to explicit failure stages.
+There are no `ArtMode`, `PackageKind`, `Layout` or release-policy types. A plan
+always contains `.pak`, manifest, freshly downloaded `.3dsx`, forwarder CIA and
+`johjoh-build.json`. `AppOrigin` always records `latest-release` provenance
+(repository, tag, URL, digest source, SHA-256, version).
+
+Avoid status events for every tiny file; batch progress for UI responsiveness.
+Worker outputs are structured results or errors, not parsed print statements.
+Native process stderr is captured as diagnostics mapped to explicit stages.
 
 ## Build state machine
 
 ```text
-Pending -> Validating -> Planning -> Staging -> FinalValidating -> Committing -> Completed
-                  |           |              |               |
-                  +-----------+--------------+---------------+--> Failed
-                                    |
-                                    +--------------------------------> Cancelled
+Plan(verify) -> Stage(private dir) -> Verify(read-back) -> Commit(journal) -> Done
+                       |                   |                  |
+                       +--------- Cancel / failure -----------+--> rollback
 ```
 
-- `plan` resolves profiles, locks source-file identity/size, compares target paths, computes disk needs and outputs an immutable `BuildPlan`.
-- Every stage produces files **inside a private temporary directory on the same destination filesystem when feasible**.
-- Verification occurs **before commit**. An incomplete `.pak`, missing `3dsx`, unsupported title image, missing binaries or failing makerom leaves the previous destination untouched.
-- Cancel is supported between file reads, streaming writes and subprocess stages; terminate spawned subprocess and wait/reap it before cleaning.
-- For direct SD-card output, use per-file temp writes and a journal/manifest to support safe restart if atomic whole-directory replacement is impossible; never delete user's unrelated files.
-- Compute and retain SHA-256 of generated outputs, input SHA-1, profile version, tool versions and source build manifest in `gamepack-build.json` (private, no ROM bytes).
+- `plan` verifies each ROM by hash allowlist, fixes output paths under the
+  SD root, refuses source-ROM aliases, symlinks/junctions and save-like paths,
+  and reports conflicts that require explicit overwrite consent.
+- Every output is staged in a private directory inside the destination
+  (same filesystem) and read-back verified before commit.
+- A cancellation or failure before commit leaves the destination untouched;
+  a failure during commit rolls back files already moved.
+- Files already present with identical bytes are left untouched. Only differing
+  Johjoh-owned files are replaced, and only with consent. Saves and unrelated
+  files are never touched.
+- `johjoh-build.json` merges with earlier Johjoh records so other games on the
+  same card survive; it stores no ROM bytes.
 
-## Key trait boundaries
+## Key boundaries
 
-```rust
-pub trait RomReader {
-    fn inspect(&self, path: &Path) -> Result<VerifiedRom, RomError>;
-    fn entries(&self, rom: &VerifiedRom) -> Result<Vec<SourceEntry>, RomError>;
-}
+- `TitleComposer` takes verified ROM-backed data only. It never reads downloaded
+  screenshots or cached Nintendo art.
+- `CiaAssembler` uses only hash-verified bundled tools and forwarder templates.
+- `johjoh-release` verifies exact asset name, size, digest and `3DSX` magic;
+  the install path forces a fresh download. The cache is diagnostic-only.
+- `inspect::describe` carries the decoded 32×32 banner icon to the GUI in an
+  in-memory, `#[serde(skip_serializing)]` field. JSON inspection never emits
+  ROM-derived pixels.
 
-pub trait TitleComposer {
-    fn render_static(&self, rom: &VerifiedRom, recipe: &SceneRecipe)
-        -> Result<ComposedScene, ArtError>;
-}
+## Security and performance
 
-pub trait CiaAssembler {
-    fn build(&self, inputs: &ForwarderInputs, target: &Path)
-        -> Result<CiaReport, CiaError>;
-}
+- Bounded `Read + Seek` over untrusted ROM structures, checked arithmetic and
+  allocation caps; stream `.pak` in 1 MiB chunks.
+- Subprocess paths come from the verified manifest; argument vectors only,
+  never a shell; private ASCII working directory; timeout and kill/reap.
+- NN-scaled ROM icons stay in process memory: no temporary PNG, no artifact
+  committed to the repository, never shown before hash verification.
+- All long work happens off the GPUI render thread over a bounded channel;
+  cancellation reaches downloads, writers and child processes.
 
-pub trait PackageVerifier {
-    fn verify(&self, plan: &BuildPlan, staging_root: &Path)
-        -> Result<VerificationReport, VerifyError>;
-}
-```
+## Dependency discipline
 
-`TitleComposer` takes ROM-backed references only. It must not read downloaded stock screenshots, cached user-specific Nintendo art, or source-tree asset blobs. The composition code should be covered by synthetic NARC/3D test data in public CI and local verified-ROM tests on a machine with legitimate dumps.
-
-## Scene data types
-
-```rust
-pub struct ComposedScene {
-    pub upper_screen_rgba8: ImageBuffer<Rgba<u8>, Vec<u8>>, // 256x192
-    pub banner_rgba8: ImageBuffer<Rgba<u8>, Vec<u8>>,       // 256x128
-    pub selected_frame: u32,
-    pub scene_recipe_version: u32,
-    pub layers: Vec<LayerAudit>,
-}
-
-pub struct LayerAudit {
-    pub source_narc_member: u32,
-    pub kind: LayerKind,
-    pub bounds: Rect,
-    pub blend: BlendMode,
-}
-```
-
-Keep unscaled native 256x192 scene and cropped 256x128 output separately. Export optional local debug images in `--debug-art` only to an explicit, nontracked directory (warn that they contain copyrighted material).
-
-## Security and performance interfaces
-
-- `Read + Seek` on ROM file and bounded subregion readers: no unbounded `.read_to_end()` for 128 MiB ROMs or arbitrarily sized NARC blocks.
-- Validate offset arithmetic (`checked_add`, `checked_mul`) and allocation caps before reading untrusted external data.
-- Stream `.pak` 1 MiB chunks; avoid loading all ROM or `.pak` into memory. `image` buffers of 256x192 / 256x128 are tiny.
-- Constrain subprocess paths to bundled binaries found via verified application-resource manifest; no shell-string invocation; pass argument vectors.
-- Use process/thread isolation for longer working tasks. GPUI state updates only on its main context, with bounded channels for progress.
-
-## Avoid premature dependencies
-
-- Do not introduce a full emulator or graphics runtime in the core. Implement only title-scene features actually required by the three games, with extension points.
-- No GUI logic inside CLI/core. The GUI may use Silvestris control components, but original game art generation cannot depend on GPUI rendering state.
-- Do not broaden the game version matrix until current US versions are tested. Locale support is metadata locale, not arbitrary new ROM region support.
-- Lock dependency SHAs (especially GPUI/Silvestris) before release; never depend on floating `main` or `master`.
+Lock every git revision (GPUI and Silvestris) in `Cargo.toml`/`Cargo.lock`;
+never depend on a moving branch. Keep GUI logic out of core/CLI and keep
+ROM-derived art generation independent of GPUI state. Do not broaden the
+supported ROM set without exact parity evidence.

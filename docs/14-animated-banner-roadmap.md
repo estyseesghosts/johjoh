@@ -1,3 +1,5 @@
+> **Historical design note.** `docs/20-appliance-ui.md` is normative for this pass. Programmer art, packaging modes, bundled runtime `.3dsx` files and theme/mode choices described below no longer exist; see `docs/09` and `docs/17` for the current CLI and release contract.
+
 # Roadmap: animated upper-screen 3DS banners (after static v1)
 
 > **Status (2026-11-21):** R3 and R4 are implemented. Original art builds an

@@ -1,3 +1,5 @@
+> **Historical design note.** `docs/20-appliance-ui.md` is normative for this pass. Programmer art, packaging modes, bundled runtime `.3dsx` files and theme/mode choices described below no longer exist; see `docs/09` and `docs/17` for the current CLI and release contract.
+
 # Animated 3D HOME Menu banners
 
 With Original art (and no `--title-image`), the forwarder CIA's banner is a

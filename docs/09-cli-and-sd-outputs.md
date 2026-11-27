@@ -1,107 +1,101 @@
-# CLI contract and complete SD-card output workflows
+# CLI contract and SD-card output
 
-## Binary and subcommands
+The CLI is a headless scripting/diagnostic interface to the same core the GUI
+uses. There is no implicit GUI startup. `--json` emits versioned event/result
+lines on stdout with errors on stderr. The product contract is
+`docs/20-appliance-ui.md`.
 
-Single cross-platform executable `gamepack`; GUI launch by default when invoked without CLI arguments in desktop distribution, but `--help`, `--version` and subcommands work without a display server. On headless systems no implicit GUI startup. All operations support `--json` for machine-readable result/event output with schema version.
+## Commands
 
 ```sh
-# read-only: identify game, revision and NDS title metadata
-gamepack inspect path/to/heartgold.nds
+# read-only: identify a verified ROM and its metadata
+johjoh inspect heartgold.nds
 
-# read-only: show exactly what will be built and what paths will be touched
-gamepack plan heartgold.nds --art original --kind full --out ./sd
+# read-only: show the complete install plan (never a partial one)
+johjoh plan heartgold.nds --out ./sd
 
-# normal end-user flow, complete SD tree + personalized forwarder
-gamepack build heartgold.nds --art original --kind full --out ./sd
+# the one normal operation: one to three ROMs, complete SD tree, fresh runtime
+johjoh build heartgold.nds --out ./sd
+johjoh build heartgold.nds soulsilver.nds platinum.nds --out ./sd
+johjoh build platinum.nds --sd-root E:\\    # mounted SD card root
 
-# game from ROM, with project's existing icon/banner
-gamepack build platinum.nds --art programmer --kind full --out ./sd
-
-# no ROM: generic forwarder CIA only
-gamepack forwarder --game soulsilver --art programmer --out ./cias
-
-# ROM present: personalized forwarder only (requires game files separately)
-gamepack forwarder --rom soulsilver.nds --art original --out ./cias
-
-# data-only preparation
-gamepack build platinum.nds --kind data --out ./sd
-
-# multiple supported ROMs into a common SD tree
-gamepack build heartgold.nds soulsilver.nds platinum.nds --kind full --art original --out ./sd
-
-# direct mounted SD copy, preserving unrelated content and saves
-gamepack build platinum.nds --kind full --sd-root E:\\
-
-# verify a previously generated package, no writes
-gamepack verify ./sd
-
-# diagnostics, local copyrighted intermediate assets, opt-in only
-gamepack render-title heartgold.nds --out ./private-debug/ --audit
+# read-only re-check and diagnostics
+johjoh verify ./sd
+johjoh bundle
+johjoh render-title heartgold.nds --out ./private-debug/  # private ROM art!
+johjoh render-banner platinum.nds --out ./private-debug/
+johjoh release latest
+johjoh release fetch --game platinum        # diagnostic/cache only
 ```
 
-Possible `--kind` values: `full | data | cia`; no `self-contained` or `native-cia` option exists. `--art original` requires a verified local ROM. `--art programmer` can be ROM-free only for `forwarder --game` / `--kind cia`. Explicit failures must communicate this distinction.
+`build` accepts `--out DIR` or `--sd-root DIR`, plus `--overwrite-generated`,
+`--dry-run` and the developer-only `--title-image PNG`. It has **no** mode
+flags: no `--art`, `--kind`, `--port-release`, `--offline`,
+`--refresh-releases` or `--app-3dsx`, and no ROM-free `forwarder` command.
+`--json` gives machine-readable output; `--quiet` prints only warnings and
+final paths. Release failures exit with code 12.
 
-## CLI output policy
+## Output policy
 
-- Human log: game identification, ROM hash first/last 8 chars (avoid unnecessary path disclosure), source size, pack progress bytes/files, title frame recipe, CIA/tool version and output path(s).
-- `--quiet` prints warnings and final paths only; `--json` prints versioned event JSON lines to stdout, errors to stderr as structured JSON.
-- Exit 0 success; nonzero stable typed codes for invalid arguments, unsupported ROM, malformed ROM, missing bundle input, art failure, external tool failure, destination conflict, verification failure, cancelled, unexpected internal failure.
-- Never claim `CIA ready` if only SMDH/banner generated. Final line after verification/commit only.
-- `--dry-run` no writes, no child tool execution, includes estimated output sizes and conflicting destination paths.
-- `--overwrite-generated` replaces recognized files only after source/ownership validation and explicit intent. Never delete `.sav` or unspecified content.
-- Useful developer options: `--tool-override` only with `--unsafe-developer-tools`, `--keep-intermediates`/`--debug-art` opt-in, `--print-profile` to show hashes/version.
+- Human log: game identity, ROM hash prefix, source size, plain stage text,
+  release tag, output paths. Never print internal tool flags or hashes as the
+  primary message.
+- `--quiet` prints warnings and final paths only. `--json` prints versioned
+  event lines to stdout and structured errors to stderr.
+- Exit 0 on success; stable typed codes for invalid arguments (2), unsupported
+  ROM (3), malformed ROM (4), missing bundle (5), art (6), external tool (7),
+  destination conflict (8), verification (9), cancelled (10), I/O (11) and
+  release (12).
+- Never claim success before read-back verification and commit.
+- `--dry-run` verifies and plans but writes nothing and runs no tools.
+- `--overwrite-generated` replaces only differing Johjoh-owned files after
+  ownership validation; it never deletes saves or unrelated files. The GUI
+  asks for this consent in a sheet instead of showing a persistent checkbox.
 
 ## SD-card target layout
 
 ```text
 sd-root/
   3ds/
-    kohjoh-gold.3dsx
-    kohjoh-silver.3dsx
-    sinjoh-platinum.3dsx
-    kohjoh/
-      data/
-        heartgold.pak
-        heartgold.manifest.json
-        soulsilver.pak
-        soulsilver.manifest.json
-    sinjoh/
-      data/
-        platinum.pak
-        platinum.manifest.json
+    kohjoh-gold.3dsx          (downloaded fresh)
+    kohjoh-silver.3dsx        (downloaded fresh)
+    sinjoh-platinum.3dsx      (downloaded fresh)
+    kohjoh/data/
+      heartgold.pak  heartgold.manifest.json
+      soulsilver.pak soulsilver.manifest.json
+    sinjoh/data/
+      platinum.pak   platinum.manifest.json
   cias/
-    kohjoh-gold.cia
-    kohjoh-silver.cia
-    sinjoh-platinum.cia
-  gamepack-build.json
+    kohjoh-gold.cia  kohjoh-silver.cia  sinjoh-platinum.cia
+  johjoh-build.json
 ```
 
-Only add files for the selected games. `gamepack-build.json` may be at package root outside the SD card if desired, but never expose source OS user paths by default. The layout mirrors current Kohjoh and Sinjoh expectations. Do not nest the two games' executable binaries in the wrong `3ds/` subfolder.
-
-## Distinguish the two CIA modes
-
-**`--kind cia` only**: produces just the forwarder CIA. For `--art original`, local source ROM is still required to extract original icon/title and compose the static title banner. For `--art programmer`, ROM not required. The resulting CIA by itself cannot launch the game unless SD `.3dsx` and `.pak` already exist.
-
-**`--kind full`**: always requires ROM(s), packages game data, stages version-compatible precompiled `.3dsx`, generates chosen forwarder CIA and build manifest. It must **not** copy the `.nds` into output; it can warn users to retain their original copy separately.
-
-**`--kind data`**: game-data `.pak` + manifest, no CIA. Optionally stage `.3dsx` behind a clearly documented flag, but do not silently change intended output kind.
+Every build produces all five output kinds for each selected game (`.pak`,
+manifest, `.3dsx`, CIA and one shared build record). There are no data-only or
+CIA-only builds. The build record merges with earlier Johjoh records so other
+games already on the card survive.
 
 ## Mounted SD workflow
 
-1. Present volume/root path and planned output tree. GUI uses system folder picker, CLI `--sd-root`.
-2. Confirm SD is writable, enough space and not a bare system root. Require safe traversal/normalized path and reject symlink redirection for owned output paths.
-3. Detect existing `3ds/kohjoh`, `3ds/sinjoh`, `/cias`; identify recognized generated files. **Never overwrite or delete game saves** wherever ports store them.
-4. Stage each new output to `*.part-<runid>` in the destination directory, hash/reopen, then replace via atomic rename where filesystem allows. Maintain a small rollback/journal file for partially completed multi-file installation; fsync as appropriate.
-5. If an existing forwarder with matching title ID already installed, the installer application cannot remove it on the 3DS. Explain that FBI reinstall/update might be needed and icons can be cached by HOME Menu.
-6. Completion summary prints paths installed and the action required on console: install CIA using FBI, launch HOME Menu title; a configured Luma3DS with homebrew loader support is required.
+1. Present the chosen root and planned complete output tree.
+2. Refuse files, symlinks/junctions, system roots and source-ROM aliases.
+3. Detect existing Johjoh-owned outputs; a differing file requires explicit
+   overwrite consent. Never delete `.sav` files or anything in a save folder.
+4. Write to a private staging directory on the same filesystem, verify by
+   read-back, then commit under a journal with rollback on failure. Files with
+   identical bytes are left exactly as they were.
+5. Explain on completion that the CIA is a forwarder installed with FBI on a
+   Luma3DS console, not a self-contained game.
 
 ## Name/path handling
 
-- Do not trust user-provided ROM filenames as output names. Use edition profile to generate stable basename, never `../../` from strings.
-- Exact console target paths encoded in forwarder ELF must not be user-selectable without rebuilding the ELF (out of scope).
-- Avoid case-insensitive collisions on FAT32/exFAT/Windows and macOS configurations. Prefer ASCII output basenames and ensure no reserved device filenames.
-- For paths with non-ASCII characters/spaces, validate bundled native tool handling per platform. If third-party tool can't handle a Unicode path, stage under short ASCII-only temp path and rename final output.
+Use edition profiles for stable ASCII output basenames; never derive output
+paths from ROM filenames. Avoid case-insensitive collisions on FAT32/exFAT.
+Bounded native tools run with argument vectors (never a shell) from a short
+ASCII working directory when a path would otherwise be problematic.
 
 ## Console runtime note
 
-`hb:ldr` forwarding depends on Luma internals. The installed CIA cannot turn a stock 3DS into a homebrew-capable console. The packager should not download or flash console firmware, and it must not claim that staging files constitutes CIA installation.
+`hb:ldr` forwarding depends on Luma internals. The installed CIA cannot make a
+stock 3DS homebrew-capable, and Johjoh never downloads or flashes console
+firmware.
