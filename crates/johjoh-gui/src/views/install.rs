@@ -120,6 +120,7 @@ pub fn render(app: &mut Johjoh, _window: &mut Window, cx: &mut Context<Johjoh>) 
 
     div()
         .id("install-page")
+        .debug_selector(|| "install-page".to_string())
         .size_full()
         .flex()
         .flex_col()

@@ -104,3 +104,18 @@ All normal builds are complete SD-root packages with a fresh online runtime
 fetch. Read-only diagnostics (`inspect`, `verify`, `render-title`,
 `render-banner`, `release latest`, `release fetch`) are allowed and do not
 complicate the appliance.
+
+## 5. Visual verification gate
+
+The visual pass is separate from implementation. On a desktop with a display,
+capture and compare these eight states against the iSync/equalizer and
+MacTheRipper references: empty, one-ROM-checking, one-ROM-ready, three-ROM-
+ready, installing, success, failure, and Log. Check 100%, 125%, 150% and 200%
+scale, the inactive-window toolbar state, and a long destination name.
+
+The gate is: no unexplained whitespace over ~18 px, no large featureless grey
+panel, fixed status baseline, identical cartridge dimensions, an SD card that
+never shifts, crisp nearest-neighbour icon blocks, and blue/green reserved for
+selection/readiness/success. Headless scenario tests cover dispatch and layout
+but cannot prove native dialogs, Explorer drops or rasterisation; those remain
+manual checks.

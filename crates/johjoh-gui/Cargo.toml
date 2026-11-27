@@ -21,6 +21,9 @@ gpui = { workspace = true }
 gpui_platform = { workspace = true }
 silvestris = { workspace = true, features = ["std-fs"] }
 
+[dev-dependencies]
+silvestris = { workspace = true, features = ["std-fs", "test-support"] }
+
 [features]
 # Release builds: one self-contained executable with the bundle inside.
 embedded-bundle = ["johjoh-core/embedded-bundle"]

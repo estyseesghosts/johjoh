@@ -59,3 +59,60 @@ fn main() {
         cx.activate(true);
     });
 }
+
+#[cfg(test)]
+mod tests {
+    use crate::app::{Johjoh, Page};
+    use silvestris::test_support::scenario::Scenario;
+
+    fn read<R>(scenario: &Scenario, root: &gpui::Entity<Johjoh>, f: impl FnOnce(&Johjoh) -> R) -> R {
+        scenario.app().update(|cx| f(root.read(cx)))
+    }
+
+    fn open() -> (Scenario, gpui::Entity<Johjoh>) {
+        let mut scenario = Scenario::new();
+        let handle = scenario.open(Johjoh::new);
+        let root = scenario.update(|_, cx| handle.root(cx).expect("root view"));
+        scenario.update(|_, cx| root.update(cx, |this, cx| this.register_commands(cx)));
+        scenario.draw();
+        (scenario, root)
+    }
+
+    #[test]
+    fn install_is_the_default_page_and_install_is_disabled_without_inputs() {
+        let (mut scenario, root) = open();
+        let (page, blocker) = read(&scenario, &root, |s| (s.page, s.blocker().map(str::to_string)));
+        assert_eq!(page, Page::Install);
+        assert_eq!(blocker.as_deref(), Some("Add a game."));
+        assert!(scenario.try_bounds("install-page").is_some());
+        assert!(scenario.try_bounds("log-page").is_none());
+    }
+
+    #[test]
+    fn log_is_reachable_and_the_selected_page_is_idempotent() {
+        let (mut scenario, root) = open();
+        scenario.update(|_, cx| root.update(cx, |this, cx| this.set_page(Page::Log, cx)));
+        scenario.draw();
+        assert_eq!(read(&scenario, &root, |s| s.page), Page::Log);
+        assert!(scenario.try_bounds("log-page").is_some());
+        assert!(scenario.try_bounds("install-page").is_none());
+        // Selecting the already selected page is a no-op.
+        scenario.update(|_, cx| root.update(cx, |this, cx| this.set_page(Page::Log, cx)));
+        scenario.draw();
+        assert_eq!(read(&scenario, &root, |s| s.page), Page::Log);
+        scenario.update(|_, cx| root.update(cx, |this, cx| this.set_page(Page::Install, cx)));
+        scenario.draw();
+        assert_eq!(read(&scenario, &root, |s| s.page), Page::Install);
+    }
+
+    #[test]
+    fn a_missing_rom_and_destination_block_install() {
+        let (scenario, root) = open();
+        let (blocker, verified, has_dest) = read(&scenario, &root, |s| {
+            (s.blocker().map(str::to_string), s.verified().count(), s.destination.is_some())
+        });
+        assert_eq!(blocker.as_deref(), Some("Add a game."));
+        assert_eq!(verified, 0);
+        assert!(!has_dest);
+    }
+}

@@ -23,6 +23,7 @@ pub fn render(app: &mut Johjoh, _window: &mut Window, cx: &mut Context<Johjoh>) 
 
     div()
         .id("log-page")
+        .debug_selector(|| "log-page".to_string())
         .size_full()
         .flex()
         .flex_col()

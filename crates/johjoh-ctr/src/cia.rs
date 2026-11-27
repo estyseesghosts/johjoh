@@ -10,7 +10,7 @@
 //! ```
 //!
 //! The SMDH is written natively (smdh.rs) instead of `bannertool makesmdh`;
-//! for programmer art the bytes are identical.
+//! its icon and titles come from the verified ROM banner.
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
