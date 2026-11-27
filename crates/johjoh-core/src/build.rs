@@ -20,7 +20,7 @@ use johjoh_profiles::{Game, Port};
 use johjoh_rom::{nitrofs, VerifiedRom};
 
 use crate::art::{self, ForwarderArt};
-use crate::kohjoh_config::{self, FieldScaleChoice, CONFIG_REL_PATH};
+use crate::kohjoh_config;
 use crate::{App, BuildRequest, Cancel, Error, ErrorKind, Event, Events, Stage};
 
 pub const BUILD_JSON: &str = "johjoh-build.json";
@@ -706,6 +706,7 @@ pub fn build(req: &BuildRequest, events: &mut dyn Events, cancel: &Cancel) -> Re
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::kohjoh_config::{FieldScaleChoice, CONFIG_REL_PATH};
     use std::sync::atomic::{AtomicU64, Ordering};
 
     static NEXT: AtomicU64 = AtomicU64::new(0);
@@ -786,7 +787,7 @@ mod tests {
 
         let platinum = plan_outputs(&[Game::Platinum]);
         assert!(!platinum.iter().any(|o| o.kind == OutputKind::KohjohConfig));
-        assert!(!platinum.iter().any(|o| o.path.contains("sinjoh") || o.path.contains("field_scale")));
+        assert!(!platinum.iter().any(|o| o.path == CONFIG_REL_PATH || o.path.contains("field_scale")));
 
         let mixed = plan_outputs(&[Game::HeartGold, Game::Platinum]);
         assert_eq!(mixed.iter().filter(|o| o.kind == OutputKind::KohjohConfig).count(), 1);

@@ -131,14 +131,24 @@ complicate the appliance.
 ## 5. Visual verification gate
 
 The visual pass is separate from implementation. On a desktop with a display,
-capture and compare these eight states against the iSync/equalizer and
-MacTheRipper references: empty, one-ROM-checking, one-ROM-ready, three-ROM-
-ready, installing, success, failure, and Log. Check 100%, 125%, 150% and 200%
-scale, the inactive-window toolbar state, and a long destination name.
+capture and compare these states against the iSync/equalizer and MacTheRipper
+references: empty; HG checking; HG ready; HG+SS ready; HG+SS+PT ready;
+Platinum-only with disabled scaling; mixed Platinum/Kohjoh with its one-line
+warning; destination absent/present; 1×/1.25×/2× selected; installing and
+downloading; success; failure; Log; inactive window; and a long destination
+name. Check 100%, 125%, 150% and 200% display scaling on Windows.
 
-The gate is: no unexplained whitespace over ~18 px, no large featureless grey
-panel, fixed status baseline, identical cartridge dimensions, an SD card that
-never shifts, crisp nearest-neighbour icon blocks, and blue/green reserved for
-selection/readiness/success. Headless scenario tests cover dispatch and layout
-but cannot prove native dialogs, Explorer drops or rasterisation; those remain
+The gate is: no unexplained whitespace over ~18 px, no large plain-white
+surface, no large featureless grey panel, fixed status baseline, three
+cartridges that never resize or overlap, visibly different and pixel-sharp
+HG/SS/PT icons, an SD card that never shifts, stationary low-contrast metal
+grain, matched pictogram weight, no rounded web card, crisp nearest-neighbour
+icon blocks, a scaling explanation that never wraps awkwardly, and blue/green
+reserved for selection/readiness/success.
+
+Headless tests cover dispatch, the stable game order, the three-candidate cap,
+compositor cache invalidation, the scale mapping/availability, hook survival in
+both SVGs, the fixed 60 px status baseline at four display scale factors, and
+the absence of a second log pane. They cannot prove native panels, Explorer
+drops, the inactive-window toolbar, or actual rasterisation quality; those stay
 manual checks.

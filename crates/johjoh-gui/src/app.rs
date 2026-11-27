@@ -615,7 +615,7 @@ fn game_stage(game: Game, stage: &'static str) -> String {
         Game::Platinum => "Sinjoh",
     };
     if stage == stage_text(Stage::FetchRelease) {
-        format!("Downloading {name}…")
+        format!("Downloading {name}")
     } else if stage == stage_text(Stage::WritePak) {
         format!("Writing {} game data", game.profile().display)
     } else {

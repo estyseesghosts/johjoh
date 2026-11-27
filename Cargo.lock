@@ -2873,6 +2873,7 @@ dependencies = [
 name = "johjoh-gui"
 version = "0.1.0"
 dependencies = [
+ "base64",
  "gpui",
  "gpui_platform",
  "johjoh-art",

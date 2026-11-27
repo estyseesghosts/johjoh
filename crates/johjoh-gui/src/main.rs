@@ -154,6 +154,21 @@ mod tests {
     }
 
     #[test]
+    fn the_fixed_status_baseline_survives_every_supported_display_scale() {
+        let mut scenario = open();
+        for factor in [1.0, 1.25, 1.5, 2.0] {
+            let window = scenario.active_window();
+            scenario.app().simulate_window_scale_factor_change(window, factor);
+            scenario.draw();
+            let strip = scenario.bounds("status-strip");
+            assert!(
+                (f32::from(strip.size.height) - 60.).abs() < 2.,
+                "status baseline moved at {factor}x"
+            );
+        }
+    }
+
+    #[test]
     fn display_scale_stays_at_the_default_without_a_kohjoh_game() {
         let mut scenario = open();
         assert!(!read(&mut scenario, |s| s.scale_availability().enabled));
