@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
 
-use gpui::{div, prelude::*, px, AnyWindowHandle, App, Context, Entity, FocusHandle, Image, Render, Window};
+use gpui::{div, prelude::*, px, AnyWindowHandle, App, Context, Entity, FocusHandle, Image, ImageFormat, Render, Window};
 use johjoh_core::build::BuildReport;
 use johjoh_core::inspect::Inspection;
 use johjoh_core::{BuildRequest, Cancel, ErrorKind, Event, FieldScaleChoice, Game, Stage};
@@ -19,10 +19,13 @@ use silvestris::ActiveTheme;
 
 use johjoh_profiles::Port;
 
+use crate::artwork::composite::{self, CartridgeComposite};
 use crate::artwork::Lamp;
-use crate::{commands, image, worker, FocusNext, FocusPrevious};
+use crate::{commands, worker, FocusNext, FocusPrevious};
 
-const MAX_LOG: usize = 1000;
+const MAX_LOG: usize = 500;
+/// One rack, one install, at most three concurrent verification candidates.
+pub const MAX_ROMS: usize = 3;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Page {
@@ -33,7 +36,7 @@ pub enum Page {
 pub enum RomState {
     Checking(Option<f32>),
     Verified(Box<Inspection>),
-    Failed(String),
+    Failed,
 }
 
 pub struct RomRow {
@@ -41,8 +44,6 @@ pub struct RomRow {
     pub path: PathBuf,
     pub state: RomState,
     pub cancel: Cancel,
-    /// 64x64 nearest-neighbour copy of the verified ROM icon, in memory only.
-    pub icon: Option<Arc<Image>>,
 }
 
 pub struct Running {
@@ -69,6 +70,10 @@ pub struct Johjoh {
     pub running: Option<Running>,
     pub outcome: Option<Outcome>,
     pub log: VecDeque<String>,
+    /// Three independent, cached cartridge composites keyed by row id.
+    pub composites: CartridgeComposite,
+    /// The SD SVG composited with the current destination name.
+    pub sd_image: Arc<Image>,
     /// The one ordinary user option; captured when Install is pressed.
     pub field_scale: FieldScaleChoice,
 }
@@ -93,6 +98,11 @@ impl Johjoh {
             running: None,
             outcome: None,
             log: VecDeque::new(),
+            composites: CartridgeComposite::new(),
+            sd_image: Arc::new(Image::from_bytes(
+                ImageFormat::Svg,
+                composite::sd_card_svg("Choose SD Card…").expect("authored SD hook"),
+            )),
             field_scale: FieldScaleChoice::Original125,
         }
     }
@@ -142,21 +152,7 @@ impl Johjoh {
     /// Derive availability from verified inspection/port data, never from a
     /// filename. One selector governs both HG and SS; Sinjoh has no scaling.
     pub fn scale_availability(&self) -> ScaleAvailability {
-        let mut kohjoh = false;
-        let mut sinjoh = false;
-        for (_, info) in self.verified() {
-            match info.game.profile().port {
-                Port::Kohjoh => kohjoh = true,
-                Port::Sinjoh => sinjoh = true,
-            }
-        }
-        let (enabled, note) = match (kohjoh, sinjoh) {
-            (true, true) => (true, "Applies to HeartGold and SoulSilver. Sinjoh doesn't support scaling yet."),
-            (true, false) => (true, "Applies to HeartGold and SoulSilver."),
-            (false, true) => (false, "Display scaling isn't available in Sinjoh yet."),
-            (false, false) => (false, "Available for Kohjoh games."),
-        };
-        ScaleAvailability { enabled: enabled && !self.busy(), note }
+        scale_availability_for(self.verified().map(|(_, i)| i.game), self.busy())
     }
 
     pub fn set_field_scale(&mut self, choice: FieldScaleChoice, cx: &mut Context<Self>) {
@@ -183,7 +179,7 @@ impl Johjoh {
         if self.roms.iter().any(|r| matches!(r.state, RomState::Checking(_))) {
             return Some("Waiting for the ROM check to finish.");
         }
-        if self.roms.iter().any(|r| matches!(r.state, RomState::Failed(_))) {
+        if self.roms.iter().any(|r| matches!(r.state, RomState::Failed)) {
             return Some("Remove the ROM that failed its check.");
         }
         if self.verified().next().is_none() {
@@ -209,13 +205,19 @@ impl Johjoh {
         if self.busy() {
             return;
         }
+        let mut free = MAX_ROMS.saturating_sub(self.roms.len());
         for path in paths {
+            if free == 0 {
+                self.push_log(format!("At most {MAX_ROMS} games can be checked at once."));
+                break;
+            }
             if path.is_dir() || !path.to_string_lossy().to_ascii_lowercase().ends_with(".nds") {
                 continue;
             }
             if self.roms.iter().any(|r| r.path == path) {
                 continue;
             }
+            free -= 1;
             let id = self.next_id;
             self.next_id += 1;
             let work_path = path.clone();
@@ -229,7 +231,7 @@ impl Johjoh {
                 move |view: &mut Johjoh, msg, _| view.rom_message(id, msg),
             );
             let name = file_name(&path);
-            self.roms.push(RomRow { id, path, state: RomState::Checking(None), cancel, icon: None });
+            self.roms.push(RomRow { id, path, state: RomState::Checking(None), cancel });
             self.push_log(format!("Checking {name}"));
         }
         self.outcome = None;
@@ -243,21 +245,36 @@ impl Johjoh {
         match msg {
             worker::Msg::Progress(e) => self.roms[pos].state = RomState::Checking(fraction(&e)),
             worker::Msg::Done(Ok(info)) => {
-                // NN-scale 32x32 to exactly 64x64; keep it in process memory.
-                let icon = info.icon.as_ref().and_then(|i| image::to_gpu_image(&i.resize_nearest(64, 64)));
+                // The compositor NN-scales the authentic 32x32 icon and
+                // caches the result under this verified row's identity.
+                if let Some(icon) = info.icon.as_ref() {
+                    self.composites.compose(id, icon);
+                }
                 let game = info.game;
                 let label = format!("{} · {} verified", file_name(&self.roms[pos].path), game);
                 self.push_log(label);
-                self.roms[pos].icon = icon;
                 self.roms[pos].state = RomState::Verified(Box::new(info));
-                // A newly verified ROM replaces the older row for the same game.
+                // A newly verified ROM replaces the older row for the same
+                // game, and its stale composite is invalidated with it.
+                let replaced: Vec<u64> = self
+                    .roms
+                    .iter()
+                    .filter(|r| r.id != id && matches!(&r.state, RomState::Verified(i) if i.game == game))
+                    .map(|r| r.id)
+                    .collect();
+                for old in replaced {
+                    self.composites.invalidate(old);
+                }
                 self.roms.retain(|r| r.id == id || !matches!(&r.state, RomState::Verified(i) if i.game == game));
             }
             worker::Msg::Done(Err(e)) => {
                 self.push_log(format!("{}: {}", file_name(&self.roms[pos].path), e.message));
-                self.roms[pos].state = RomState::Failed(e.message);
+                self.roms[pos].state = RomState::Failed;
             }
-            worker::Msg::Lost => self.roms[pos].state = RomState::Failed("the ROM check stopped unexpectedly".into()),
+            worker::Msg::Lost => {
+                self.push_log("the ROM check stopped unexpectedly".to_string());
+                self.roms[pos].state = RomState::Failed;
+            }
         }
     }
 
@@ -269,6 +286,8 @@ impl Johjoh {
             r.cancel.cancel();
         }
         self.roms.retain(|r| r.id != id);
+        let live: Vec<u64> = self.roms.iter().map(|r| r.id).collect();
+        self.composites.retain(&live);
         cx.notify();
     }
 
@@ -277,8 +296,11 @@ impl Johjoh {
             return;
         }
         self.destination = Some(path.clone());
-        // Keep verified ROMs; clear stale outcomes only.
+        // Keep verified ROMs and scale choice; clear stale outcomes only.
         self.outcome = None;
+        if let Some(bytes) = composite::sd_card_svg(&file_name(&path)) {
+            self.sd_image = Arc::new(Image::from_bytes(ImageFormat::Svg, bytes));
+        }
         self.push_log(format!("Destination: {}", file_name(&path)));
         cx.notify();
     }
@@ -471,17 +493,23 @@ impl Johjoh {
                 match blocker {
                     Some("Add a game.") => ("Add a game".into(), Some("Drop a .nds ROM, or choose one.".into()), Lamp::Neutral),
                     Some("Choose an SD card.") => ("Choose an SD card".into(), Some("Click the SD card to choose a folder.".into()), Lamp::Neutral),
-                    Some("Waiting for the ROM check to finish.") => ("Checking…".into(), None, Lamp::Amber),
+                    Some("Waiting for the ROM check to finish.") => ("Checking the ROM…".into(), None, Lamp::Amber),
                     Some("Remove the ROM that failed its check.") => ("A ROM failed its check".into(), Some("Remove it and try another.".into()), Lamp::Red),
-                    _ => ("Ready to install".into(), None, Lamp::Green),
+                    _ => ("Ready to install".into(), None, Lamp::Blue),
                 }
             }
         }
     }
 
-    pub fn progress(&self, _cx: &mut App) -> Option<gpui::AnyElement> {
+    pub fn progress(&self, id: &'static str, _cx: &mut App) -> Option<gpui::AnyElement> {
         let f = self.running.as_ref().and_then(|r| r.latest.as_ref()).and_then(fraction);
-        Some(silvestris::controls::ProgressIndicator::new("install-progress", "Install progress", f).into_any_element())
+        Some(silvestris::controls::ProgressIndicator::new(id, "Install progress", f).into_any_element())
+    }
+
+    /// Display slots in stable game order so three concurrent checks never
+    /// shuffle the rack. Checking/failed rows stay after the verified ones.
+    pub fn ordered_roms(&self) -> Vec<&RomRow> {
+        order_rows(&self.roms)
     }
 }
 
@@ -524,6 +552,37 @@ pub fn file_name(p: &Path) -> String {
     p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| p.display().to_string())
 }
 
+/// Verified games in rack order, checking/failed rows last. A stable sort
+/// keeps those pending rows in the order they were added.
+pub fn order_rows(rows: &[RomRow]) -> Vec<&RomRow> {
+    let mut ordered: Vec<&RomRow> = rows.iter().collect();
+    ordered.sort_by_key(|r| match &r.state {
+        RomState::Verified(i) => Game::ALL.iter().position(|g| *g == i.game).unwrap_or(Game::ALL.len()),
+        _ => Game::ALL.len(),
+    });
+    ordered
+}
+
+/// Pure availability rule behind the one segmented control. The caller feeds
+/// it `Inspection.game`/`GameProfile.port`, never a filename.
+pub fn scale_availability_for(games: impl Iterator<Item = Game>, busy: bool) -> ScaleAvailability {
+    let mut kohjoh = false;
+    let mut sinjoh = false;
+    for game in games {
+        match game.profile().port {
+            Port::Kohjoh => kohjoh = true,
+            Port::Sinjoh => sinjoh = true,
+        }
+    }
+    let (enabled, note) = match (kohjoh, sinjoh) {
+        (true, true) => (true, "Applies to HeartGold and SoulSilver. Sinjoh doesn't support scaling yet."),
+        (true, false) => (true, "Applies to HeartGold and SoulSilver."),
+        (false, true) => (false, "Display scaling isn't available in Sinjoh yet."),
+        (false, false) => (false, "Available for Kohjoh games."),
+    };
+    ScaleAvailability { enabled: enabled && !busy, note }
+}
+
 fn fraction(e: &Event) -> Option<f32> {
     match e.total {
         Some(t) if t > 0 => Some((e.done as f32 / t as f32).clamp(0.0, 1.0)),
@@ -556,7 +615,7 @@ fn game_stage(game: Game, stage: &'static str) -> String {
         Game::Platinum => "Sinjoh",
     };
     if stage == stage_text(Stage::FetchRelease) {
-        format!("Downloading the latest {name} release")
+        format!("Downloading {name}…")
     } else if stage == stage_text(Stage::WritePak) {
         format!("Writing {} game data", game.profile().display)
     } else {
@@ -578,5 +637,71 @@ fn advice(kind: ErrorKind) -> &'static str {
         ErrorKind::UnsupportedRom | ErrorKind::MalformedRom => "That ROM is not supported",
         ErrorKind::Cancelled => "Install cancelled",
         ErrorKind::InvalidArguments => "Check the selected ROMs and destination",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use johjoh_core::inspect::Inspection;
+
+    fn verified(id: u64, game: Game) -> RomRow {
+        let info = Inspection {
+            game,
+            rom: "test.nds",
+            revision: 0,
+            sha1: String::new(),
+            size: 0,
+            header_title: String::new(),
+            game_code: None,
+            maker_code: String::new(),
+            banner_version: None,
+            titles: Vec::new(),
+            banner_error: None,
+            pak_files: 0,
+            pak_overlays: 0,
+            pak_bytes: 0,
+            pak_build_id: "test",
+            title_archive_members: None,
+            publisher: "test",
+            icon: None,
+        };
+        RomRow { id, path: PathBuf::from(format!("{id}.nds")), state: RomState::Verified(Box::new(info)), cancel: Cancel::default() }
+    }
+
+    #[test]
+    fn the_rack_uses_stable_game_order_not_completion_order() {
+        let rows = [
+            verified(1, Game::Platinum),
+            verified(2, Game::SoulSilver),
+            verified(3, Game::HeartGold),
+        ];
+        let order: Vec<Game> = order_rows(&rows)
+            .iter()
+            .map(|r| match &r.state {
+                RomState::Verified(i) => i.game,
+                _ => unreachable!(),
+            })
+            .collect();
+        assert_eq!(order, [Game::HeartGold, Game::SoulSilver, Game::Platinum]);
+    }
+
+    #[test]
+    fn scaling_availability_follows_the_port_not_the_filename() {
+        let none = scale_availability_for(std::iter::empty(), false);
+        assert!(!none.enabled);
+        assert_eq!(none.note, "Available for Kohjoh games.");
+
+        let platinum = scale_availability_for(std::iter::once(Game::Platinum), false);
+        assert!(!platinum.enabled);
+        assert_eq!(platinum.note, "Display scaling isn't available in Sinjoh yet.");
+
+        let kohjoh = scale_availability_for([Game::HeartGold, Game::SoulSilver].into_iter(), false);
+        assert!(kohjoh.enabled);
+        let mixed = scale_availability_for([Game::HeartGold, Game::Platinum].into_iter(), false);
+        assert!(mixed.enabled);
+        assert_eq!(mixed.note, "Applies to HeartGold and SoulSilver. Sinjoh doesn't support scaling yet.");
+        let busy = scale_availability_for(std::iter::once(Game::HeartGold), true);
+        assert!(!busy.enabled);
     }
 }

@@ -127,4 +127,37 @@ mod tests {
         assert_eq!(verified, 0);
         assert!(!has_dest);
     }
+
+    #[test]
+    fn dropping_more_than_three_roms_cannot_start_more_than_three_checks() {
+        let mut scenario = open();
+        scenario.update(|window, cx| {
+            window.root::<Johjoh>().flatten().expect("root view").update(cx, |this, cx| {
+                let paths: Vec<std::path::PathBuf> =
+                    (0..6).map(|i| std::path::PathBuf::from(format!("game-{i}.nds"))).collect();
+                this.add_roms(paths, cx);
+            });
+        });
+        assert_eq!(read(&mut scenario, |s| s.roms.len()), 3);
+    }
+
+    #[test]
+    fn the_appliance_body_has_one_status_strip_and_no_log_pane() {
+        let mut scenario = open();
+        scenario.draw();
+        let strip = scenario.bounds("status-strip");
+        assert!((f32::from(strip.size.height) - 60.).abs() < 2.);
+        assert!(scenario.try_bounds("sd-card").is_some());
+        assert!(scenario.try_bounds("field-scale").is_some());
+        assert!(scenario.try_bounds("install").is_some());
+        assert!(scenario.try_bounds("log-page").is_none());
+    }
+
+    #[test]
+    fn display_scale_stays_at_the_default_without_a_kohjoh_game() {
+        let mut scenario = open();
+        assert!(!read(&mut scenario, |s| s.scale_availability().enabled));
+        scenario.click("segment-scale-sharp-wide");
+        assert_eq!(read(&mut scenario, |s| s.field_scale), johjoh_core::FieldScaleChoice::Original125);
+    }
 }
