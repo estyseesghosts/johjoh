@@ -3,12 +3,11 @@
 
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
-use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui::{
     div, prelude::*, px, AnyWindowHandle, App, Context, Entity, FocusHandle, Image, ImageFormat,
-    Render, Window,
+    PathPromptOptions, Render, Window,
 };
 use johjoh_core::build::BuildReport;
 use johjoh_core::inspect::Inspection;
@@ -17,7 +16,6 @@ use silvestris::command::CommandRegistry;
 use silvestris::controls::{Alert, AlertButton, AlertRole};
 use silvestris::convert::hsla;
 use silvestris::core::command::CommandDescriptor;
-use silvestris::file_panel::{FileProvider, OpenPanel, SavePanel, StdFsProvider};
 use silvestris::ActiveTheme;
 
 use johjoh_profiles::Port;
@@ -236,7 +234,7 @@ impl Johjoh {
 
     // ---- Inputs ------------------------------------------------------------
 
-    /// The single path for both OpenPanel selection and external drops.
+    /// The single path for both native-picker selection and external drops.
     pub fn add_roms(&mut self, paths: Vec<PathBuf>, cx: &mut Context<Self>) {
         if self.busy() {
             return;
@@ -361,59 +359,140 @@ impl Johjoh {
         cx.notify();
     }
 
+    /// GPUI's native multi-file dialog. The returned paths still go through
+    /// the one validation path in `add_roms()`; the pinned open-dialog API has
+    /// no extension filter, so `.nds` is enforced there instead.
     pub fn browse_roms(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.busy() {
+            return;
+        }
+
         let root = cx.entity();
-        let provider: Rc<dyn FileProvider> = Rc::new(StdFsProvider::new());
-        OpenPanel::new(provider)
-            .title("Choose Game ROMs")
-            .can_choose_files(true)
-            .can_choose_directories(false)
-            .allows_multiple(true)
-            .allowed_types(["nds"])
-            .on_finish(move |outcome, cx| {
-                if outcome.accepted() {
-                    let paths = outcome.paths.clone();
-                    root.update(cx, |this, cx| this.add_roms(paths, cx));
-                }
+        let paths = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: true,
+            prompt: Some("Choose Game ROMs".into()),
+        });
+
+        window
+            .spawn(cx, async move |cx| {
+                let paths = match paths.await {
+                    Ok(Ok(Some(paths))) => paths,
+                    Ok(Ok(None)) => return,
+                    Ok(Err(error)) => {
+                        root.update(cx, |this, cx| {
+                            this.push_log(format!("Couldn’t open the file picker: {error:#}"));
+                            cx.notify();
+                        });
+                        return;
+                    }
+                    Err(_) => return,
+                };
+
+                root.update(cx, |this, cx| {
+                    this.add_roms(paths, cx);
+                });
             })
-            .begin_sheet(window.window_handle(), window, cx);
+            .detach();
     }
 
+    /// GPUI's native single-directory dialog. `set_destination()` stays the
+    /// state boundary; the native open dialog cannot set an initial directory.
     pub fn browse_destination(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.busy() {
+            return;
+        }
+
         let root = cx.entity();
-        let provider: Rc<dyn FileProvider> = Rc::new(StdFsProvider::new());
-        OpenPanel::new(provider)
-            .title("Choose SD Card")
-            .can_choose_files(false)
-            .can_choose_directories(true)
-            .allows_multiple(false)
-            .on_finish(move |outcome, cx| {
-                if let Some(path) = outcome.first_path().cloned() {
-                    root.update(cx, |this, cx| this.set_destination(path, cx));
-                }
+        let paths = cx.prompt_for_paths(PathPromptOptions {
+            files: false,
+            directories: true,
+            multiple: false,
+            prompt: Some("Choose SD Card or Folder".into()),
+        });
+
+        window
+            .spawn(cx, async move |cx| {
+                let mut paths = match paths.await {
+                    Ok(Ok(Some(paths))) => paths,
+                    Ok(Ok(None)) => return,
+                    Ok(Err(error)) => {
+                        root.update(cx, |this, cx| {
+                            this.push_log(format!("Couldn’t open the folder picker: {error:#}"));
+                            cx.notify();
+                        });
+                        return;
+                    }
+                    Err(_) => return,
+                };
+
+                let Some(path) = paths.pop() else {
+                    return;
+                };
+
+                root.update(cx, |this, cx| {
+                    this.set_destination(path, cx);
+                });
             })
-            .begin_sheet(window.window_handle(), window, cx);
+            .detach();
     }
 
+    /// GPUI's native save dialog, with a home/current initial directory. The
+    /// log text is captured now so the async task never reads the entity.
+    #[allow(deprecated)]
     pub fn save_log(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let root = cx.entity();
-        let provider: Rc<dyn FileProvider> = Rc::new(StdFsProvider::new());
-        SavePanel::new(provider)
-            .name("johjoh-log.txt")
-            .allowed_types(["txt"])
-            .on_finish(move |outcome, _cx| {
-                if let Some(path) = outcome.first_path() {
-                    let text = root
-                        .read(_cx)
-                        .log
-                        .iter()
-                        .map(String::as_str)
-                        .collect::<Vec<_>>()
-                        .join("\n");
-                    let _ = std::fs::write(path, text + "\n");
+
+        let directory = std::env::home_dir()
+            .or_else(|| std::env::current_dir().ok())
+            .unwrap_or_default();
+
+        let text = self
+            .log
+            .iter()
+            .map(String::as_str)
+            .collect::<Vec<_>>()
+            .join("\n")
+            + "\n";
+
+        let path = cx.prompt_for_new_path(&directory, Some("johjoh-log.txt"));
+
+        window
+            .spawn(cx, async move |cx| {
+                let mut path = match path.await {
+                    Ok(Ok(Some(path))) => path,
+                    Ok(Ok(None)) => return,
+                    Ok(Err(error)) => {
+                        root.update(cx, |this, cx| {
+                            this.push_log(format!("Couldn’t open the save dialog: {error:#}"));
+                            cx.notify();
+                        });
+                        return;
+                    }
+                    Err(_) => return,
+                };
+
+                if path.extension().is_none() {
+                    path.set_extension("txt");
+                }
+
+                let write_path = path.clone();
+                let result = cx
+                    .background_spawn(async move { std::fs::write(&write_path, text) })
+                    .await;
+
+                if let Err(error) = result {
+                    root.update(cx, |this, cx| {
+                        this.push_log(format!(
+                            "Couldn’t save the log to {}: {error}",
+                            path.display()
+                        ));
+                        cx.notify();
+                    });
                 }
             })
-            .begin_sheet(window.window_handle(), window, cx);
+            .detach();
     }
 
     // ---- Install -----------------------------------------------------------

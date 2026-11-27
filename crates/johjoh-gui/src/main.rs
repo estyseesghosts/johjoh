@@ -251,6 +251,100 @@ mod tests {
     }
 
     #[test]
+    fn rom_picker_is_native_multi_file_only() {
+        let mut scenario = open();
+        scenario.update(|window, cx| {
+            window
+                .root::<Johjoh>()
+                .flatten()
+                .expect("root view")
+                .update(cx, |this, cx| this.browse_roms(window, cx));
+        });
+        assert!(scenario.app().did_prompt_for_paths());
+
+        scenario.app().simulate_path_prompt_response(|options| {
+            assert!(options.files);
+            assert!(!options.directories);
+            assert!(options.multiple);
+            assert_eq!(options.prompt.as_deref(), Some("Choose Game ROMs"));
+            // No native extension filter exists: `.nds` must be enforced by
+            // add_roms(), which is the only validation path.
+            Some(vec![
+                PathBuf::from("heartgold.nds"),
+                PathBuf::from("soulsilver.nds"),
+                PathBuf::from("notes.txt"),
+            ])
+        });
+        scenario.app().run_until_parked();
+        scenario.draw();
+
+        let names = read(&mut scenario, |s| {
+            s.roms
+                .iter()
+                .map(|r| r.path.file_name().unwrap().to_string_lossy().into_owned())
+                .collect::<Vec<_>>()
+        });
+        assert_eq!(names.len(), 2, "the non-.nds selection must be rejected");
+        assert!(names.iter().any(|n| n == "heartgold.nds"));
+        assert!(names.iter().any(|n| n == "soulsilver.nds"));
+        assert!(!names.iter().any(|n| n == "notes.txt"));
+    }
+
+    #[test]
+    fn destination_picker_is_native_single_directory() {
+        let mut scenario = open();
+        scenario.update(|window, cx| {
+            window
+                .root::<Johjoh>()
+                .flatten()
+                .expect("root view")
+                .update(cx, |this, cx| this.browse_destination(window, cx));
+        });
+        assert!(scenario.app().did_prompt_for_paths());
+
+        scenario.app().simulate_path_prompt_response(|options| {
+            assert!(!options.files);
+            assert!(options.directories);
+            assert!(!options.multiple);
+            assert_eq!(options.prompt.as_deref(), Some("Choose SD Card or Folder"));
+            Some(vec![PathBuf::from(r"E:\sd\johjoh-test")])
+        });
+        scenario.app().run_until_parked();
+        scenario.draw();
+
+        assert_eq!(
+            read(&mut scenario, |s| s.destination.clone()),
+            Some(PathBuf::from(r"E:\sd\johjoh-test"))
+        );
+    }
+
+    #[test]
+    fn save_log_uses_the_native_save_dialog_and_cancellation_is_safe() {
+        let mut scenario = open();
+        scenario.update(|window, cx| {
+            window
+                .root::<Johjoh>()
+                .flatten()
+                .expect("root view")
+                .update(cx, |this, cx| {
+                    this.set_destination(PathBuf::from("johjoh-test"), cx);
+                    this.save_log(window, cx);
+                });
+        });
+        assert!(scenario.app().did_prompt_for_new_path());
+        scenario.app().simulate_new_path_selection(|_| None);
+        scenario.app().run_until_parked();
+        scenario.draw();
+
+        let (log, page) = read(&mut scenario, |s| {
+            (s.log.iter().cloned().collect::<Vec<_>>(), s.page)
+        });
+        assert!(log.iter().any(|line| line == "Destination: johjoh-test"));
+        assert!(!log.iter().any(|line| line.contains("Couldn’t")));
+        assert_eq!(page, Page::Install);
+    }
+
+    #[test]
     fn the_whole_appliance_is_vertically_centered_not_top_pinned() {
         let mut scenario = open();
         let (_, row_y, _, row_h) = box_of(&mut scenario, "device-row");
