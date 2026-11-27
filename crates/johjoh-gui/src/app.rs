@@ -9,13 +9,15 @@ use std::sync::Arc;
 use gpui::{div, prelude::*, px, AnyWindowHandle, App, Context, Entity, FocusHandle, Image, Render, Window};
 use johjoh_core::build::BuildReport;
 use johjoh_core::inspect::Inspection;
-use johjoh_core::{BuildRequest, Cancel, ErrorKind, Event, Game, Stage};
+use johjoh_core::{BuildRequest, Cancel, ErrorKind, Event, FieldScaleChoice, Game, Stage};
 use silvestris::command::CommandRegistry;
 use silvestris::core::command::CommandDescriptor;
 use silvestris::controls::{Alert, AlertButton, AlertRole};
 use silvestris::file_panel::{FileProvider, OpenPanel, SavePanel, StdFsProvider};
 use silvestris::convert::hsla;
 use silvestris::ActiveTheme;
+
+use johjoh_profiles::Port;
 
 use crate::artwork::Lamp;
 use crate::{commands, image, worker, FocusNext, FocusPrevious};
@@ -67,6 +69,14 @@ pub struct Johjoh {
     pub running: Option<Running>,
     pub outcome: Option<Outcome>,
     pub log: VecDeque<String>,
+    /// The one ordinary user option; captured when Install is pressed.
+    pub field_scale: FieldScaleChoice,
+}
+
+/// Availability and the single explanatory line under the segmented control.
+pub struct ScaleAvailability {
+    pub enabled: bool,
+    pub note: &'static str,
 }
 
 impl Johjoh {
@@ -83,6 +93,7 @@ impl Johjoh {
             running: None,
             outcome: None,
             log: VecDeque::new(),
+            field_scale: FieldScaleChoice::Original125,
         }
     }
 
@@ -126,6 +137,35 @@ impl Johjoh {
 
     pub fn busy(&self) -> bool {
         self.running.is_some()
+    }
+
+    /// Derive availability from verified inspection/port data, never from a
+    /// filename. One selector governs both HG and SS; Sinjoh has no scaling.
+    pub fn scale_availability(&self) -> ScaleAvailability {
+        let mut kohjoh = false;
+        let mut sinjoh = false;
+        for (_, info) in self.verified() {
+            match info.game.profile().port {
+                Port::Kohjoh => kohjoh = true,
+                Port::Sinjoh => sinjoh = true,
+            }
+        }
+        let (enabled, note) = match (kohjoh, sinjoh) {
+            (true, true) => (true, "Applies to HeartGold and SoulSilver. Sinjoh doesn't support scaling yet."),
+            (true, false) => (true, "Applies to HeartGold and SoulSilver."),
+            (false, true) => (false, "Display scaling isn't available in Sinjoh yet."),
+            (false, false) => (false, "Available for Kohjoh games."),
+        };
+        ScaleAvailability { enabled: enabled && !self.busy(), note }
+    }
+
+    pub fn set_field_scale(&mut self, choice: FieldScaleChoice, cx: &mut Context<Self>) {
+        if !self.scale_availability().enabled || self.field_scale == choice {
+            return;
+        }
+        self.field_scale = choice;
+        self.outcome = None;
+        cx.notify();
     }
 
     pub fn verified(&self) -> impl Iterator<Item = (&RomRow, &Inspection)> {
@@ -310,6 +350,7 @@ impl Johjoh {
             overwrite_generated: overwrite,
             title_image: None,
             dry_run: false,
+            field_scale: self.field_scale,
         };
         let cancel = worker::run(
             cx,
@@ -364,7 +405,7 @@ impl Johjoh {
                 self.running = None;
                 self.outcome = Some(match result {
                     Ok((_, Some(report))) => {
-                        self.push_log(format!("Installed {} games.", report.outputs.len()));
+                        self.push_log(format!("Installed {} games.", report.game_count()));
                         for o in &report.outputs {
                             self.push_log(format!("{} ({} bytes)", o.path, o.size));
                         }
@@ -419,7 +460,7 @@ impl Johjoh {
         }
         match &self.outcome {
             Some(Outcome::Built(report)) => (
-                format!("Installed {} games.", report.outputs.len()),
+                format!("Installed {} games.", report.game_count()),
                 self.destination.as_ref().map(|p| file_name(p)),
                 Lamp::Green,
             ),

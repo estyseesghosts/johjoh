@@ -16,10 +16,11 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use johjoh_ctr::inspect::{check, inspect, Expected};
 use johjoh_ctr::tools::Tools;
 use johjoh_profiles::bundle::{sha256_file, Bundle};
-use johjoh_profiles::Game;
+use johjoh_profiles::{Game, Port};
 use johjoh_rom::{nitrofs, VerifiedRom};
 
 use crate::art::{self, ForwarderArt};
+use crate::kohjoh_config::{self, FieldScaleChoice, CONFIG_REL_PATH};
 use crate::{App, BuildRequest, Cancel, Error, ErrorKind, Event, Events, Stage};
 
 pub const BUILD_JSON: &str = "johjoh-build.json";
@@ -31,6 +32,9 @@ pub enum OutputKind {
     Manifest,
     App,
     Cia,
+    /// One managed, user-owned Kohjoh config file; never a replaceable
+    /// Johjoh-generated artifact.
+    KohjohConfig,
     BuildRecord,
 }
 
@@ -42,6 +46,9 @@ pub struct PlannedOutput {
     pub kind: OutputKind,
     pub exists: bool,
     pub estimated_size: Option<u64>,
+    /// For the managed Kohjoh config only: SHA-256 of the bytes observed at
+    /// plan time, re-checked immediately before replacement.
+    pub preimage_hash: Option<String>,
 }
 
 #[derive(Clone, Debug)]
@@ -53,7 +60,10 @@ pub struct Plan {
 
 impl Plan {
     pub fn conflicts(&self) -> Vec<&PlannedOutput> {
-        self.outputs.iter().filter(|o| o.exists && o.kind != OutputKind::BuildRecord).collect()
+        self.outputs
+            .iter()
+            .filter(|o| o.exists && o.kind != OutputKind::BuildRecord && o.kind != OutputKind::KohjohConfig)
+            .collect()
     }
     pub fn estimated_bytes(&self) -> u64 {
         self.outputs.iter().filter_map(|o| o.estimated_size).sum()
@@ -76,6 +86,20 @@ pub struct BuildReport {
     pub warnings: Vec<String>,
 }
 
+impl BuildReport {
+    /// Number of games installed, not the number of files written: the
+    /// managed config is an extra output and must not inflate the status line.
+    pub fn game_count(&self) -> usize {
+        let mut games = std::collections::BTreeSet::new();
+        for o in &self.outputs {
+            if let Some(g) = o.game {
+                games.insert(g);
+            }
+        }
+        games.len()
+    }
+}
+
 pub(crate) fn ev(events: &mut dyn Events, game: Option<Game>, stage: Stage, done: u64, total: Option<u64>, note: impl Into<String>) {
     events.emit(Event { game, stage, done, total, note: note.into() });
 }
@@ -96,18 +120,23 @@ fn rel_paths(game: Game) -> (String, String, String, String) {
 }
 
 /// Pure output plan: every game always gets PAK, manifest, freshly downloaded
-/// `.3dsx`, forwarder CIA, plus one shared build record. Kept independent of
-/// ROM verification so the completeness invariant is directly testable.
+/// `.3dsx`, forwarder CIA, plus one shared build record. At most one Kohjoh
+/// config is managed for all HG/SS games together; Platinum (Sinjoh) never
+/// gets one. Kept independent of ROM verification so the completeness
+/// invariant is directly testable.
 fn plan_outputs(games: &[Game]) -> Vec<PlannedOutput> {
     let mut outputs = Vec::new();
     for &game in games {
         let (pak, manifest, app, cia) = rel_paths(game);
-        outputs.push(PlannedOutput { path: pak, game: Some(game), kind: OutputKind::Pak, exists: false, estimated_size: None });
-        outputs.push(PlannedOutput { path: manifest, game: Some(game), kind: OutputKind::Manifest, exists: false, estimated_size: None });
-        outputs.push(PlannedOutput { path: app, game: Some(game), kind: OutputKind::App, exists: false, estimated_size: None });
-        outputs.push(PlannedOutput { path: cia, game: Some(game), kind: OutputKind::Cia, exists: false, estimated_size: None });
+        outputs.push(PlannedOutput { path: pak, game: Some(game), kind: OutputKind::Pak, exists: false, estimated_size: None, preimage_hash: None });
+        outputs.push(PlannedOutput { path: manifest, game: Some(game), kind: OutputKind::Manifest, exists: false, estimated_size: None, preimage_hash: None });
+        outputs.push(PlannedOutput { path: app, game: Some(game), kind: OutputKind::App, exists: false, estimated_size: None, preimage_hash: None });
+        outputs.push(PlannedOutput { path: cia, game: Some(game), kind: OutputKind::Cia, exists: false, estimated_size: None, preimage_hash: None });
     }
-    outputs.push(PlannedOutput { path: BUILD_JSON.into(), game: None, kind: OutputKind::BuildRecord, exists: false, estimated_size: None });
+    if games.iter().any(|g| g.profile().port == Port::Kohjoh) {
+        outputs.push(PlannedOutput { path: kohjoh_config::CONFIG_REL_PATH.into(), game: None, kind: OutputKind::KohjohConfig, exists: false, estimated_size: Some(128), preimage_hash: None });
+    }
+    outputs.push(PlannedOutput { path: BUILD_JSON.into(), game: None, kind: OutputKind::BuildRecord, exists: false, estimated_size: None, preimage_hash: None });
     outputs
 }
 
@@ -203,6 +232,7 @@ pub fn plan(req: &BuildRequest, events: &mut dyn Events, cancel: &Cancel) -> Res
             OutputKind::Manifest => Some(64 << 10),
             OutputKind::App => Some(6 << 20),
             OutputKind::Cia => Some(512 << 10),
+            OutputKind::KohjohConfig => Some(128),
             OutputKind::BuildRecord => Some(4 << 10),
         };
     }
@@ -227,6 +257,27 @@ pub fn plan(req: &BuildRequest, events: &mut dyn Events, cancel: &Cancel) -> Res
         if is_link(&native) {
             return Err(Error::new(ErrorKind::DestinationConflict, format!("{} is a link; refusing", o.path)));
         }
+    }
+    // A user-edited config is never overwritten blindly. Record exactly what
+    // is on the card now; `commit` re-checks this hash just before replacing.
+    for o in &mut outputs {
+        if o.kind != OutputKind::KohjohConfig {
+            continue;
+        }
+        let native = to_native(dest, &o.path);
+        if !native.exists() {
+            continue;
+        }
+        let text = fs::read_to_string(&native).map_err(|e| {
+            Error::new(ErrorKind::InvalidArguments, format!("{} cannot be read as text: {e}", o.path))
+        })?;
+        if text.len() > kohjoh_config::MAX_CONFIG_BYTES {
+            return Err(Error::new(
+                ErrorKind::InvalidArguments,
+                format!("{} is larger than the {} bytes Kohjoh can read; Johjoh will not truncate it", o.path, kohjoh_config::MAX_CONFIG_BYTES),
+            ));
+        }
+        o.preimage_hash = Some(sha256_file(&native)?);
     }
     let plan = Plan { roms, outputs, destination: dest.clone() };
     if !req.overwrite_generated {
@@ -337,6 +388,14 @@ pub fn execute(
                 let g = game.unwrap();
                 let a = &arts[&g];
                 build_cia(bundle, &tools, g, a, &staging, &target, events, cancel)?;
+            }
+            OutputKind::KohjohConfig => {
+                // Managed merge, in staging only: the live file is read but
+                // never written here. Commit re-checks its preimage hash.
+                let live = to_native(dest, &o.path);
+                let existing = if live.exists() { fs::read_to_string(&live)? } else { String::new() };
+                let merged = kohjoh_config::merge_field_scale(&existing, req.field_scale)?;
+                fs::write(&target, merged)?;
             }
             OutputKind::BuildRecord => continue, // written after everything else
         }
@@ -553,7 +612,17 @@ fn commit(
                 if !fresh.is_empty() && existing.eq_ignore_ascii_case(fresh) {
                     continue;
                 }
-                if !replace {
+                if o.kind == OutputKind::KohjohConfig {
+                    // A user may have edited this file while the install ran.
+                    // Never clobber that edit; abort and roll back instead.
+                    let expected = o.preimage_hash.as_deref().unwrap_or("");
+                    if !existing.eq_ignore_ascii_case(expected) {
+                        return Err(Error::new(
+                            ErrorKind::DestinationConflict,
+                            format!("{} changed during the install; nothing was overwritten", o.path),
+                        ));
+                    }
+                } else if !replace {
                     return Err(Error::new(
                         ErrorKind::DestinationConflict,
                         format!(
@@ -650,7 +719,11 @@ mod tests {
     }
 
     fn output(rel: &str) -> PlannedOutput {
-        PlannedOutput { path: rel.to_string(), game: None, kind: OutputKind::Pak, exists: true, estimated_size: None }
+        PlannedOutput { path: rel.to_string(), game: None, kind: OutputKind::Pak, exists: true, estimated_size: None, preimage_hash: None }
+    }
+
+    fn managed_config(rel: &str, preimage_hash: Option<String>) -> PlannedOutput {
+        PlannedOutput { path: rel.to_string(), game: None, kind: OutputKind::KohjohConfig, exists: preimage_hash.is_some(), estimated_size: None, preimage_hash }
     }
 
     #[test]
@@ -662,6 +735,7 @@ mod tests {
             overwrite_generated: false,
             title_image: None,
             dry_run: true,
+            field_scale: FieldScaleChoice::Original125,
         };
         let e = plan(&req, &mut |_: Event| {}, &Cancel::default()).unwrap_err();
         assert_eq!(e.kind, ErrorKind::InvalidArguments);
@@ -677,6 +751,7 @@ mod tests {
             overwrite_generated: false,
             title_image: None,
             dry_run: true,
+            field_scale: FieldScaleChoice::Original125,
         };
         let e = plan(&req, &mut |_: Event| {}, &Cancel::default()).unwrap_err();
         assert_eq!(e.kind, ErrorKind::InvalidArguments);
@@ -688,15 +763,63 @@ mod tests {
         for count in 1..=3 {
             let games = &Game::ALL[..count];
             let outputs = plan_outputs(games);
-            // PAK + manifest + app + CIA per game, plus one build record.
-            assert_eq!(outputs.len(), count * 4 + 1);
+            // PAK + manifest + app + CIA per game, one build record, and one
+            // shared Kohjoh config (the first game in ALL is HeartGold).
+            assert_eq!(outputs.len(), count * 4 + 2);
             for g in games {
                 let kinds: Vec<OutputKind> = outputs.iter().filter(|o| o.game == Some(*g)).map(|o| o.kind).collect();
                 assert_eq!(kinds, vec![OutputKind::Pak, OutputKind::Manifest, OutputKind::App, OutputKind::Cia]);
             }
             assert_eq!(outputs.iter().filter(|o| o.kind == OutputKind::BuildRecord).count(), 1);
+            assert_eq!(outputs.iter().filter(|o| o.kind == OutputKind::KohjohConfig).count(), 1);
             assert!(outputs.iter().all(|o| o.path.starts_with("3ds/") || o.path.starts_with("cias/") || o.path == BUILD_JSON));
         }
+    }
+
+    #[test]
+    fn one_config_serves_both_kohjoh_games_and_sinjoh_never_gets_one() {
+        let both = plan_outputs(&[Game::HeartGold, Game::SoulSilver]);
+        let configs: Vec<_> = both.iter().filter(|o| o.kind == OutputKind::KohjohConfig).collect();
+        assert_eq!(configs.len(), 1);
+        assert_eq!(configs[0].path, CONFIG_REL_PATH);
+        assert_eq!(configs[0].game, None);
+
+        let platinum = plan_outputs(&[Game::Platinum]);
+        assert!(!platinum.iter().any(|o| o.kind == OutputKind::KohjohConfig));
+        assert!(!platinum.iter().any(|o| o.path.contains("sinjoh") || o.path.contains("field_scale")));
+
+        let mixed = plan_outputs(&[Game::HeartGold, Game::Platinum]);
+        assert_eq!(mixed.iter().filter(|o| o.kind == OutputKind::KohjohConfig).count(), 1);
+    }
+
+    #[test]
+    fn a_changed_config_conflict_aborts_and_restores_earlier_outputs() {
+        let dest = temp_dir();
+        let config = dest.join("3ds/kohjoh/config.txt");
+        fs::create_dir_all(config.parent().unwrap()).unwrap();
+        fs::write(&config, "field_scale = 1x\n").unwrap();
+        let staged_config = dest.join("staged-config.txt");
+        fs::write(&staged_config, "field_scale = 2x\n").unwrap();
+        let staged_pak = dest.join("staged.pak");
+        fs::write(&staged_pak, b"new").unwrap();
+        fs::write(dest.join("game.pak"), b"old").unwrap();
+
+        // The plan saw `1x`; the live file has since been edited to `legacy`.
+        fs::write(&config, "field_scale = legacy\n").unwrap();
+        let hashes = BTreeMap::from([
+            (CONFIG_REL_PATH.to_string(), sha256_file(&staged_config).unwrap()),
+            ("game.pak".to_string(), sha256_file(&staged_pak).unwrap()),
+        ]);
+        let stale_preimage = Some(sha256_file(&dest.join("staged.pak")).unwrap()); // not the config's hash
+        let staged = vec![
+            (output("game.pak"), staged_pak),
+            (managed_config(CONFIG_REL_PATH, stale_preimage), staged_config),
+        ];
+        let e = commit(&dest, "test", &staged, &hashes, true).unwrap_err();
+        assert_eq!(e.kind, ErrorKind::DestinationConflict);
+        assert_eq!(fs::read(dest.join("game.pak")).unwrap(), b"old");
+        assert_eq!(fs::read_to_string(&config).unwrap(), "field_scale = legacy\n");
+        let _ = fs::remove_dir_all(&dest);
     }
 
     #[test]

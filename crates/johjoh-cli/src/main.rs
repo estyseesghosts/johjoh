@@ -243,6 +243,7 @@ fn run(cli: Cli, out: &mut Out) -> Result<(), Error> {
                 overwrite_generated: true, // show conflicts rather than failing
                 title_image: None,
                 dry_run: true,
+                field_scale: johjoh_core::FieldScaleChoice::Original125,
             };
             let plan = johjoh_core::build::plan(&req, &mut |e: Event| out.event(e), &cancel)?;
             print_plan(out, &plan, true);
@@ -260,6 +261,7 @@ fn run(cli: Cli, out: &mut Out) -> Result<(), Error> {
                 overwrite_generated: common.overwrite_generated,
                 title_image: common.title_image,
                 dry_run: common.dry_run,
+                field_scale: johjoh_core::FieldScaleChoice::Original125,
             };
             let (plan, report) = johjoh_core::build::build(&req, &mut |e: Event| out.event(e), &cancel)?;
             match report {
