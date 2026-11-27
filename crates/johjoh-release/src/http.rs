@@ -42,6 +42,12 @@ impl UreqHttp {
     }
 }
 
+impl Default for UreqHttp {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl Http for UreqHttp {
     fn get(&self, url: &str) -> Result<HttpResponse, ReleaseError> {
         let request = self

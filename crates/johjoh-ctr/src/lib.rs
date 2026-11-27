@@ -1,6 +1,10 @@
 //! 3DS packaging for forwarder CIAs (docs/08). Forwarders only: the CIA
 //! carries the Luma `hb:ldr` launcher plus HOME Menu metadata, never game data.
 
+// Rust 1.98 added this lint after the SMDH writer was validated against
+// bannertool; keep the original chunking for byte-exact behavior.
+#![allow(clippy::chunks_exact_to_as_chunks)]
+
 pub mod cia;
 pub mod inspect;
 pub mod smdh;

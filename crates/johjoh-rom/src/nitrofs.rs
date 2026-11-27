@@ -15,6 +15,7 @@ use crate::{read_bounded, u16le, u32le, RomError};
 
 pub const MAX_DIRECTORY_DEPTH: usize = 64;
 const OVERLAY_ENTRY_SIZE: u32 = 32;
+const OVERLAY_ENTRY_USIZE: usize = OVERLAY_ENTRY_SIZE as usize;
 /// Policy cap on FAT entries (the real games have ~600..~1000).
 pub const MAX_FAT_ENTRIES: u32 = 65_536;
 pub const MANIFEST_NAME: &str = "manifest.json";
@@ -209,7 +210,7 @@ pub fn parse_overlays<R: Read + Seek>(r: &mut R, header: &NdsHeader, length: u64
             t.offset, t.size
         )));
     }
-    if t.size % OVERLAY_ENTRY_SIZE != 0 {
+    if !t.size.is_multiple_of(OVERLAY_ENTRY_SIZE) {
         return Err(RomError::malformed(format!(
             "the overlay table is {} bytes, not a multiple of {OVERLAY_ENTRY_SIZE}",
             t.size
@@ -219,7 +220,7 @@ pub fn parse_overlays<R: Read + Seek>(r: &mut R, header: &NdsHeader, length: u64
     let mut ids = HashSet::new();
     let mut files = HashSet::new();
     let mut out = Vec::new();
-    for e in raw.chunks_exact(OVERLAY_ENTRY_SIZE as usize) {
+    for e in raw.as_chunks::<OVERLAY_ENTRY_USIZE>().0 {
         let ov = Overlay { id: u32le(e, 0), ram_size: u32le(e, 8), file_id: u32le(e, 24) };
         if !ids.insert(ov.id) {
             return Err(RomError::malformed(format!("duplicate overlay ID {}", ov.id)));
@@ -305,23 +306,23 @@ pub fn parse<R: Read + Seek>(r: &mut R, header: &NdsHeader, length: u64, policy:
                 return Err(RomError::malformed(format!("overlay {} has no RAM size", ov.id)));
             }
             overlay_ids.insert(ov.file_id);
-            if !files.contains_key(&ov.file_id) {
+            if let std::collections::btree_map::Entry::Vacant(entry) = files.entry(ov.file_id) {
                 let path = format!("overlay/overlay_{:04}.bin", ov.id);
                 if !cases.insert(fold(&path)) {
                     return Err(RomError::malformed(format!("Duplicate overlay path: {path:?}")));
                 }
-                files.insert(ov.file_id, path);
+                entry.insert(path);
             }
         }
         for id in 0..count {
-            if !files.contains_key(&id) {
+            if let std::collections::btree_map::Entry::Vacant(entry) = files.entry(id) {
                 let path = format!("unnamed/file_{id:04}.bin");
                 if !cases.insert(fold(&path)) {
                     return Err(RomError::malformed(format!(
                         "cannot name unnamed FAT entry {id}: {path:?} already exists in the image"
                     )));
                 }
-                files.insert(id, path);
+                entry.insert(path);
             }
         }
     }

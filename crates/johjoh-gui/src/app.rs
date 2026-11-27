@@ -96,11 +96,11 @@ impl Johjoh {
         self.registry.update(cx, |registry, cx| {
             let r = root.clone();
             let _ = registry.register(install, move |_, _, cx| {
-                let _ = r.update(cx, |this, cx| this.set_page(Page::Install, cx));
+                r.update(cx, |this, cx| this.set_page(Page::Install, cx));
             }, cx);
             let r = root.clone();
             let _ = registry.register(log, move |_, _, cx| {
-                let _ = r.update(cx, |this, cx| this.set_page(Page::Log, cx));
+                r.update(cx, |this, cx| this.set_page(Page::Log, cx));
             }, cx);
         });
         self.publish_commands(cx);
@@ -255,7 +255,7 @@ impl Johjoh {
             .on_finish(move |outcome, cx| {
                 if outcome.accepted() {
                     let paths = outcome.paths.clone();
-                    let _ = root.update(cx, |this, cx| this.add_roms(paths, cx));
+                    root.update(cx, |this, cx| this.add_roms(paths, cx));
                 }
             })
             .begin_sheet(window.window_handle(), window, cx);
@@ -271,7 +271,7 @@ impl Johjoh {
             .allows_multiple(false)
             .on_finish(move |outcome, cx| {
                 if let Some(path) = outcome.first_path().cloned() {
-                    let _ = root.update(cx, |this, cx| this.set_destination(path, cx));
+                    root.update(cx, |this, cx| this.set_destination(path, cx));
                 }
             })
             .begin_sheet(window.window_handle(), window, cx);
@@ -336,7 +336,7 @@ impl Johjoh {
             .on_result(move |result, window, cx| {
                 if !result.cancelled {
                     let owner = window.window_handle();
-                    let _ = root.update(cx, |this, cx| this.start_install(owner, cx, true));
+                    root.update(cx, |this, cx| this.start_install(owner, cx, true));
                 }
             });
         alert.begin_sheet(owner, cx);

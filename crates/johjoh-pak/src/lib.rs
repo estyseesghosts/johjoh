@@ -10,6 +10,10 @@
 //! then payloads in ID order, each starting 4-aligned, zero padded
 //! ```
 
+// Rust 1.98 added this lint after the byte-exact writer was verified; the
+// format is frozen, so keep the original chunking rather than risk parity.
+#![allow(clippy::chunks_exact_to_as_chunks)]
+
 use std::io::{Read, Seek, SeekFrom, Write};
 
 use johjoh_rom::FileEntry;

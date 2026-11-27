@@ -81,9 +81,9 @@ pub fn peek_header(path: &Path) -> Result<(NdsHeader, u64), RomError> {
 }
 
 fn size_text(size: u64) -> String {
-    if size % (1 << 20) == 0 {
+    if size.is_multiple_of(1 << 20) {
         format!("{} MiB", size >> 20)
-    } else if size % (1 << 10) == 0 {
+    } else if size.is_multiple_of(1 << 10) {
         format!("{} KiB", size >> 10)
     } else {
         format!("{size}-byte")

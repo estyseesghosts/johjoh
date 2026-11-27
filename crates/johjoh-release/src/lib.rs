@@ -359,6 +359,7 @@ impl Client {
         ReleaseError::RateLimited { repo: repo.to_string(), reset }
     }
 
+    #[allow(clippy::type_complexity)]
     pub(crate) fn get_follow(&self, url: &str) -> Result<(u16, BTreeMap<String, String>, Box<dyn Read + Send>), ReleaseError> {
         let mut current = url.to_string();
         for _ in 0..=MAX_REDIRECTS {
@@ -575,4 +576,115 @@ fn next_counter() -> u64 {
     use std::sync::atomic::{AtomicU64, Ordering};
     static COUNTER: AtomicU64 = AtomicU64::new(0);
     COUNTER.fetch_add(1, Ordering::Relaxed)
+}
+
+#[cfg(test)]
+mod fresh_fetch_tests {
+    use super::*;
+    use crate::http::HttpResponse;
+    use std::io::Cursor;
+    use std::sync::Mutex;
+
+    struct Mock {
+        app_bytes: Vec<u8>,
+        digest: String,
+        urls: Mutex<Vec<String>>,
+    }
+
+    impl Http for Mock {
+        fn get(&self, url: &str) -> Result<HttpResponse, ReleaseError> {
+            self.urls.lock().unwrap().push(url.to_string());
+            let mut headers = BTreeMap::new();
+            if url.ends_with("/releases/latest") {
+                let body = serde_json::json!({
+                    "tag_name": "v0.0.5",
+                    "draft": false,
+                    "prerelease": false,
+                    "assets": [{
+                        "name": "kohjoh-gold.3dsx",
+                        "size": self.app_bytes.len(),
+                        "digest": format!("sha256:{}", self.digest),
+                        "browser_download_url": "https://objects.test/kohjoh-gold.3dsx"
+                    }]
+                }).to_string();
+                return Ok(HttpResponse { status: 200, headers, body: Box::new(Cursor::new(body.into_bytes())) });
+            }
+            if url == "https://objects.test/kohjoh-gold.3dsx" {
+                headers.insert("content-length".into(), self.app_bytes.len().to_string());
+                return Ok(HttpResponse { status: 200, headers, body: Box::new(Cursor::new(self.app_bytes.clone())) });
+            }
+            Ok(HttpResponse { status: 404, headers, body: Box::new(Cursor::new(Vec::new())) })
+        }
+    }
+
+    fn temp_cache() -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("johjoh-fresh-test-{}-{}", std::process::id(), next_counter()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn build_path_refetches_even_with_a_verified_cache_entry() {
+        let app_bytes = {
+            let mut b = b"3DSX".to_vec();
+            b.extend_from_slice(b"fresh runtime bytes");
+            b
+        };
+        let digest = hex::encode(Sha256::digest(&app_bytes));
+        let cache = temp_cache();
+        // A complete, verified cache entry for this exact tag and asset.
+        let repo_dir = cache.join("releases").join("estyseesghosts").join("kohjoh");
+        let tag_dir = repo_dir.join(tag_dir_name("v0.0.5"));
+        fs::create_dir_all(&tag_dir).unwrap();
+        fs::write(tag_dir.join("kohjoh-gold.3dsx"), &app_bytes).unwrap();
+        fs::write(
+            repo_dir.join("latest.json"),
+            serde_json::json!({
+                "tag": "v0.0.5",
+                "apps": { "heartgold": {
+                    "asset": "kohjoh-gold.3dsx",
+                    "sha256": digest,
+                    "size": app_bytes.len(),
+                    "url": "https://objects.test/kohjoh-gold.3dsx",
+                    "digest_source": "github-api"
+                }}
+            }).to_string(),
+        )
+        .unwrap();
+
+        let mock = Arc::new(Mock { app_bytes: app_bytes.clone(), digest, urls: Mutex::new(Vec::new()) });
+        let client = Client::with_parts(mock.clone(), cache, "https://api.test".into());
+        // These are exactly the options the installer uses.
+        let fetched = client
+            .fetch_app(Game::HeartGold, &Options { refresh: true, offline: false }, &mut |_, _| true)
+            .unwrap();
+
+        assert!(!fetched.cached, "the installer must not reuse the cache");
+        assert_eq!(fetched.sha256, hex::encode(Sha256::digest(&app_bytes)));
+        let urls = mock.urls.lock().unwrap();
+        assert!(urls.iter().any(|u| u.ends_with("/releases/latest")), "{urls:?}");
+        assert!(urls.iter().any(|u| u == "https://objects.test/kohjoh-gold.3dsx"), "{urls:?}");
+        let _ = fs::remove_dir_all(client.cache_root());
+    }
+
+    #[test]
+    fn cancelled_download_keeps_the_previous_cached_file() {
+        let app_bytes = b"3DSXprevious".to_vec();
+        let digest = hex::encode(Sha256::digest(&app_bytes));
+        let cache = temp_cache();
+        let repo_dir = cache.join("releases").join("estyseesghosts").join("kohjoh");
+        let tag_dir = repo_dir.join(tag_dir_name("v0.0.5"));
+        fs::create_dir_all(&tag_dir).unwrap();
+        let asset = tag_dir.join("kohjoh-gold.3dsx");
+        fs::write(&asset, &app_bytes).unwrap();
+        let mock = Arc::new(Mock { app_bytes: app_bytes.clone(), digest, urls: Mutex::new(Vec::new()) });
+        let client = Client::with_parts(mock, cache, "https://api.test".into());
+        let e = client
+            .fetch_app(Game::HeartGold, &Options { refresh: true, offline: false }, &mut |_, _| false)
+            .unwrap_err();
+        assert!(matches!(e, ReleaseError::Cancelled), "{e:?}");
+        assert_eq!(fs::read(&asset).unwrap(), app_bytes, "a cancelled fetch must not replace the cache");
+        let _ = fs::remove_dir_all(client.cache_root());
+    }
 }
