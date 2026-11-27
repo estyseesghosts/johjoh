@@ -1,3 +1,10 @@
+> **SUPERSEDED — historical record only.** The visual prescriptions in this
+> document (bordered equipment bay, graphite status strip, barely visible
+> streaks and the Sinjoh scaling placeholder) are no longer binding. The
+> current visual contract is `docs/20-appliance-ui.md`, as revised by
+> `docs/23-appliance-ui-refine.txt` against `178aea1`. Do not implement this
+> file's appearance rules.
+
 I re-read the pushed tree. This plan is against **Johjoh `418e94f`**. The underlying appliance refactor is already substantially correct: the GUI is decomposed, Silvestris is current, Open/Save panels are in use, the three-ROM cap exists, the authentic ROM icon compositor works, field scaling is implemented transactionally, and the obsolete packaging choices are gone.
 
 The remaining problem is the **rendering composition itself**. There are also two concrete implementation mistakes behind what you are seeing:

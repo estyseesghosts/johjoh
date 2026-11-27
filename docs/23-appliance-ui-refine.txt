@@ -1,0 +1,340 @@
+# **Johjoh — revised visual repair plan**
+
+**Source:** [estyseesghosts/johjoh](https://github.com/estyseesghosts/johjoh?utm_source=chatgpt.com), `master` at [`178aea115`](https://github.com/estyseesghosts/johjoh/commit/178aea115bc793739eab7c8015d76669fd1e909a?utm_source=chatgpt.com), verified November 27, 2026.
+
+## **Non-negotiable implementation boundary**
+
+**All implementation changes stay inside Johjoh. Silvestris is frozen.**
+
+- Do not edit, fork, patch, vendor or upgrade Silvestris.
+- Do not change Johjoh's pinned Silvestris or GPUI revisions.
+- Do not introduce another UI framework or replace the entire window system.
+- Preserve Silvestris's Aqua controls, window buttons, titlebar dragging, file panels and native window behaviour.
+- Record the underlying toolkit limitations for a future Silvestris improvement, without making that work a dependency of this pass.
+
+The goal remains a coherent, Snow Leopard–inspired brushed-metal installer. The implementation must correct all seven visual findings, not merely rearrange their symptoms.
+
+### **What the source confirms**
+
+The toolbar/body seam is more specific than the previous plan established. In pinned Silvestris, `chrome::WindowFrame` paints the title and toolbar as a single band, and `paint::chrome()` deliberately draws a dark separator at its bottom edge. Johjoh then starts an independently painted background in the body.
+
+The active Aqua toolbar gradient ends at approximately `#A7A7A7`, with a `#515151` separator, while Johjoh's body begins near `#D3D6D9`. That produces both a hard line and an abrupt material change.
+
+**The local workaround will retain Silvestris's window frame, match Johjoh's material to its edge, and conceal the separator using a narrowly scoped Johjoh-owned overlay.** It must be verified visually. A genuinely continuous texture painted *behind* the titlebar and toolbar controls is not supported by the current public `WindowFrame` API. That limitation will be documented rather than hidden behind a claim of exact continuity.
+
+The other major causes remain Johjoh-owned: the bordered cartridge plate, dark status panel, miniature removal pills, insufficient text contrast, small transfer graphic and hard-coded placeholder messages.
+
+## **Implementation tasks**
+
+### **1. Replace the obsolete visual specification and lock the scope**
+
+**Source:** [docs/20-appliance-ui.md](https://github.com/estyseesghosts/johjoh/blob/178aea115bc793739eab7c8015d76669fd1e909a/docs/20-appliance-ui.md?utm_source=chatgpt.com) · [docs/22-appliance-ui-refine.txt](https://github.com/estyseesghosts/johjoh/blob/178aea115bc793739eab7c8015d76669fd1e909a/docs/22-appliance-ui-refine.txt?utm_source=chatgpt.com) · [artwork/mod.rs:33–56](https://github.com/estyseesghosts/johjoh/blob/178aea115bc793739eab7c8015d76669fd1e909a/crates/johjoh-gui/src/artwork/mod.rs?utm_source=chatgpt.com#L33-L56)
+
+**Deliverables**
+
+Revise `docs/20-appliance-ui.md` first. Its present visual contract requires several elements that must now disappear, including the graphite status strip and bordered equipment bay.
+
+Lock the revised composition to these rules:
+
+- Fixed 800 × 480 logical-pixel Aqua Light window.
+- Two toolbar destinations: Install and Log.
+- One visually continuous metal chassis.
+- Cartridge objects directly on the chassis, without a surrounding rectangle.
+- One engraved transfer arrow and one SD-card destination.
+- Compact display options beneath the device row.
+- An integrated, unboxed status/action area.
+- One unmistakable primary Install action.
+
+Preserve the three-ROM capacity, fixed window size, file selection and installation workflow.
+
+Mark the old visual prescriptions in `docs/22-appliance-ui-refine.txt` as superseded. Do not leave instructions requiring graphite panels, pale unreadable captions or a fixed set of barely visible streaks.
+
+Record the deferred Silvestris limitation in `docs/SILVESTRIS-UPGRADE-TICKET.MD`, including the exact pinned commit and relevant `WindowFrame`/`paint::chrome` source. This is documentation only, not a request to perform upstream work.
+
+**Avoidables:** No new product features, no new GUI framework, no changes to core installer behaviour, and no speculative design alternatives.
+
+**Regression traps:** Keep existing product requirements and tests that still describe correct functionality. Change obsolete visual tests deliberately, rather than deleting them indiscriminately.
+
+### **2. Eliminate the toolbar/body seam using a Johjoh-local wrapper**
+
+**Source:** [app.rs:530–550](https://github.com/estyseesghosts/johjoh/blob/178aea115bc793739eab7c8015d76669fd1e909a/crates/johjoh-gui/src/app.rs?utm_source=chatgpt.com#L530-L550) · [metal.rs:34–94](https://github.com/estyseesghosts/johjoh/blob/178aea115bc793739eab7c8015d76669fd1e909a/crates/johjoh-gui/src/artwork/metal.rs?utm_source=chatgpt.com#L34-L94) · [Silvestris paint.rs:182–225](https://github.com/estyseesghosts/silvestris/blob/d575f34cb7472f86015c7421998464ea6247ec81/crates/silvestris/src/paint.rs?utm_source=chatgpt.com#L182-L225)
+
+This is the highest-priority task.
+
+**Deliverables**
+
+Keep `silvestris::chrome::WindowFrame`. Replace only Johjoh's use of `.toolbar_component(...)` with the existing `.toolbar(element, height)` API, allowing Johjoh to wrap its toolbar in an application-owned presentation element.
+
+Construct the wrapper in Johjoh so its children render in this order:
+
+1. A subtle, transparent metal-grain overlay across the toolbar region.
+2. The actual toolbar controls, preserving their normal drawing and interaction.
+3. A narrowly positioned separator-cover element at the toolbar's bottom edge.
+
+The separator cover must conceal Silvestris's existing dark separator line. It must be exactly one physical pixel high at the bottom of the toolbar, using device-scale-aware positioning rather than an unscaled guessed coordinate.
+
+Use `Toolbar::height(cx)` to obtain the correct height. The current Aqua metrics give a 22-pixel title row and a 49-pixel labelled toolbar, but do not bake the combined 71 pixels into multiple unrelated files.
+
+The cover must use the same boundary colour as Johjoh's body painter. The body painter must start where Silvestris's toolbar gradient finishes, without adding its own contrasting top rule.
+
+Move ownership of the shared body background from individual pages into `app.rs`, underneath the selected page:
+
+- `views/install.rs` must no longer paint its own full-page background.
+- `views/log.rs` must no longer paint another copy of that background.
+- Both pages must use one common material painter and the same coordinate origin.
+
+Make the workaround react to active and inactive window states. Do not assume the active toolbar colour remains appropriate when the window loses focus.
+
+**Avoidables**
+
+Do not duplicate Silvestris's `WindowFrame`, create a fake titlebar, suppress traffic lights, paint over the toolbar icons, or install an application-wide overlay that intercepts mouse events.
+
+Do not conceal the separator by adding a second thick bevel, dark stripe or shadow. That simply replaces one seam with another.
+
+**Regression traps**
+
+The overlay must not block the toolbar's bottom-edge hit targets. Verify Windows titlebar dragging, window-button hover and clicks, switching between Install and Log, file-panel sheets, and inactive-window redraw.
+
+The visual result must be inspected at 100%, 125%, 150% and 200% scaling. A missing one-pixel seam at 100% does not prove the workaround behaves correctly at fractional scaling.
+
+The toolbar itself retains Silvestris painting beneath Johjoh's overlay. Do not describe this as a true shared underlying texture in the deferred issue; it is a local visual workaround.
+
+### **3. Retune the metal painter to match the actual Silvestris chrome**
+
+**Source:** [artwork/metal.rs:13–94](https://github.com/estyseesghosts/johjoh/blob/178aea115bc793739eab7c8015d76669fd1e909a/crates/johjoh-gui/src/artwork/metal.rs?utm_source=chatgpt.com#L13-L94) · [Silvestris aqua.rs:650–674](https://github.com/estyseesghosts/silvestris/blob/d575f34cb7472f86015c7421998464ea6247ec81/crates/silvestris-core/src/aqua.rs?utm_source=chatgpt.com#L650-L674)
+
+**Deliverables**
+
+Refactor `BrushedMetalSurface` into one Johjoh-owned renderer with separate entry points for the opaque body surface and transparent toolbar grain.
+
+Use Silvestris's existing active/inactive chrome colour tokens to determine the boundary colour. Do not hard-code one RGB value and apply it to both states.
+
+Replace the nine fixed horizontal lines with a denser, low-contrast deterministic grain. It must visibly read as finely brushed aluminium at normal window size, without looking striped.
+
+The painter should produce a gentle overall material transition from the darker toolbar boundary into a lighter body, without a sudden horizontal step. The surface should have restrained highlights and shadows; it must not look like a flat grey rectangle.
+
+Keep the texture stationary and inexpensive to paint. A cached image or one drawing operation is preferable to creating hundreds of GPUI children on every render.
+
+Remove the old artificial top highlight from `paint()`, because it will recreate the seam that Task 2 removes.
+
+**Avoidables:** No photographic noise, high-contrast stripes, animated texture, diagonal gradient, repeated white horizontal lines or global Aqua theme overrides.
+
+**Regression traps:** Changes to the body material must not alter the transparency or colour of the cartridge and SD SVGs. Check the actual native rendering; a numerical opacity test alone cannot establish that the grain is visually correct.
+
+### **4. Remove the boxed cartridge bay while preserving the equipment layout**
+
+**Source:** [views/install.rs:26–121](https://github.com/estyseesghosts/johjoh/blob/178aea115bc793739eab7c8015d76669fd1e909a/crates/johjoh-gui/src/views/install.rs?utm_source=chatgpt.com#L26-L121) · [artwork/metal.rs:96–129](https://github.com/estyseesghosts/johjoh/blob/178aea115bc793739eab7c8015d76669fd1e909a/crates/johjoh-gui/src/artwork/metal.rs?utm_source=chatgpt.com#L96-L129)
+
+**Deliverables**
+
+Remove the call to `BrushedMetalSurface::recessed_plate()` at `install.rs:108`. Delete the old painter once no longer referenced.
+
+The `cartridge-rack` must become an invisible geometry container. It may establish sizing, alignment and drag-and-drop behaviour, but it must not draw a background, border, rounded rectangle, inner shadow or inset panel.
+
+Keep three fixed 140 × 140 cartridge slots, with 10 pixels of space between them, left-anchored inside the 460-pixel rack region. Maintain the existing caption row below each cartridge.
+
+The cartridges must sit directly over the common metal surface, with their authored shadows supplying the necessary depth.
+
+The SD card stays a separate object to the right, not another card inside a panel.
+
+**Avoidables:** No replacement GroupBox, decorative etched outline, large grey region, individual cartridge cards or larger cartridge images to fill the empty space.
+
+**Regression traps:** Preserve `ordered_roms()` and the stable game-order behaviour in `app.rs:514–566`. Three cartridges must fit without wrapping. The first cartridge must not jump when the second or third game is added. ROM dragging, verification and removal must remain functional.
+
+### **5. Replace the graphite status bar with an integrated action area**
+
+**Source:** [artwork/mod.rs:242–322](https://github.com/estyseesghosts/johjoh/blob/178aea115bc793739eab7c8015d76669fd1e909a/crates/johjoh-gui/src/artwork/mod.rs?utm_source=chatgpt.com#L242-L322) · [views/install.rs:228–276](https://github.com/estyseesghosts/johjoh/blob/178aea115bc793739eab7c8015d76669fd1e909a/crates/johjoh-gui/src/views/install.rs?utm_source=chatgpt.com#L228-L276)
+
+**Deliverables**
+
+Replace `status_display()` with an unboxed status/action row on the same brushed-metal surface.
+
+Keep a 56-pixel logical height for layout stability. Remove the charcoal gradient, outer border, inner bevel, and coloured status lamp.
+
+Align the primary status message at the left. If secondary text is present, place it directly beneath the primary message in a smaller, subdued but legible text style.
+
+Keep the action group flush right, with the Install label immediately to the left of the existing Silvestris `InstallerContinue` button.
+
+Set `.default_button(true)` when installation is available. The existing code uses `ButtonStyle::InstallerContinue` but does not mark it as the default, which prevents the intended default-button breathing behaviour.
+
+During an active installation, replace the install action with Cancel and display exactly one progress indicator. On success, place the secondary `Open Folder` button immediately before the primary action, with a consistent Silvestris control style.
+
+Only one subtle separator is permissible above the action area, and it must be much lighter than the existing graphite border.
+
+**Avoidables:** No status lamp, no dark footer, no notification card, no custom circular button, no giant primary push button and no duplicate progress indicator.
+
+**Regression traps:** Preserve the `blocker()` rules in `app.rs:175–193`. Test disabled, ready, installing, cancelling, success and failure states. Confirm default-button breathing stops when disabled, inactive or reduced motion is requested. Preserve the correct `Open Folder` destination.
+
+### **6. Redraw the transfer arrow as one coherent mechanical pictogram**
+
+**Source:** [artwork/mod.rs:176–240](https://github.com/estyseesghosts/johjoh/blob/178aea115bc793739eab7c8015d76669fd1e909a/crates/johjoh-gui/src/artwork/mod.rs?utm_source=chatgpt.com#L176-L240) · [views/install.rs:135–161](https://github.com/estyseesghosts/johjoh/blob/178aea115bc793739eab7c8015d76669fd1e909a/crates/johjoh-gui/src/views/install.rs?utm_source=chatgpt.com#L135-L161)
+
+**Deliverables**
+
+Replace the current independent horizontal strokes and font-rendered `›` with one drawn directional arrow.
+
+Set the connector footprint to 52 × 14 logical pixels. Use a continuous engraved shaft and triangular arrowhead with restrained dark/light shading. Its silhouette must be readable at actual toolbar-sized resolution.
+
+State changes should alter the same pictogram's colour, rather than introduce additional lines. Incomplete remains neutral, ready may use Aqua blue, installing remains subdued blue, and success may use green.
+
+Update the complete device-row width to 690 pixels:
+
+`460 + 14 + 52 + 14 + 150 = 690`
+
+Centre the entire device row, retaining the 210-pixel row height.
+
+**Avoidables:** No bar graph, no two-line progress mimic, no animated arrows, no second progress control and no text glyph used as the arrowhead.
+
+**Regression traps:** Update the exact-width tests in `artwork/mod.rs:356–362` and `main.rs:186–216`. Check at every supported display scale. The connector must never overlap either physical object or move as progress changes.
+
+### **7. Make the toolbar selection consistent without altering Silvestris**
+
+**Source:** [commands.rs:15–31](https://github.com/estyseesghosts/johjoh/blob/178aea115bc793739eab7c8015d76669fd1e909a/crates/johjoh-gui/src/commands.rs?utm_source=chatgpt.com#L15-L31) · [artwork/icons.rs:29–69](https://github.com/estyseesghosts/johjoh/blob/178aea115bc793739eab7c8015d76669fd1e909a/crates/johjoh-gui/src/artwork/icons.rs?utm_source=chatgpt.com#L29-L69) · [Silvestris toolbar.rs:1086–1297](https://github.com/estyseesghosts/silvestris/blob/d575f34cb7472f86015c7421998464ea6247ec81/crates/silvestris/src/toolbar.rs?utm_source=chatgpt.com#L1086-L1297)
+
+The current toolbar already uses the correct supplied artwork. Preserve it.
+
+The dark selected rectangle originates in Silvestris's `ToolbarIconButton`, which unconditionally paints the textured selected bevel when the command is checked. The public toolbar API does not expose an alternative selected-pictorial appearance.
+
+**Deliverables**
+
+Implement a small Johjoh-owned two-item pictorial toolbar view, replacing only the presentation of Install and Log within the toolbar wrapper created in Task 2.
+
+Retain the existing `CommandRegistry`, command IDs, radio selection state and shared page-changing logic. The custom presentation must dispatch through the existing commands rather than create a second page-state system.
+
+Each pictorial item must use its existing 32 × 32 asset, a centred external label, a consistent hit area and an accessible name. Maintain the current spacing and labelled-toolbar height.
+
+For selection, use a shallow, subtle inset or translucent rounded-rect treatment rather than the nearly black selected tile. Selected and unselected items must retain the same size and position. Do not darken the underlying artwork excessively.
+
+The local view must implement pointer hover, pressed feedback, keyboard focus, Space/Enter activation and selected-state accessibility. Follow the current `ToolbarIconButton` interaction pattern rather than inventing a new control model.
+
+Keep the Silvestris window traffic lights unchanged. Their glyphs appearing on hover is correct Aqua behaviour; there is no need to redraw them.
+
+**Avoidables:** No new icons, global selected-bevel changes, fake Windows titlebar, third toolbar item, duplicate commands or handmade replacement of Silvestris window controls.
+
+**Regression traps:** Toolbar clicks, keyboard activation and command-driven navigation must produce the same state. The page and selected item must never disagree. Test active/inactive, hover, focused, pressed and selected appearances. The toolbar must not prevent titlebar dragging outside its actual controls.
+
+### **8. Repair cartridge captions, removal controls and the Add Game slot**
+
+**Source:** [views/install.rs:51–99](https://github.com/estyseesghosts/johjoh/blob/178aea115bc793739eab7c8015d76669fd1e909a/crates/johjoh-gui/src/views/install.rs?utm_source=chatgpt.com#L51-L99) · [artwork/mod.rs:73–144](https://github.com/estyseesghosts/johjoh/blob/178aea115bc793739eab7c8015d76669fd1e909a/crates/johjoh-gui/src/artwork/mod.rs?utm_source=chatgpt.com#L73-L144)
+
+**Deliverables**
+
+Remove the stock-looking round `–` button from each loaded cartridge's caption row. Replace it with a compact, unboxed removal glyph, visually about 12 pixels across with a minimum 24 × 24 logical-pixel hit area.
+
+Keep the control aligned to the caption baseline, without moving the caption away from the cartridge's visual centre.
+
+The glyph must have a clear hover state, keyboard focus indication, tooltip and accessible `Remove [game]` label.
+
+Change the empty cartridge's caption from the current near-white colour to `theme.colors.text_secondary`, with sufficient contrast against the metal.
+
+The plus mark inside the empty cartridge must be centred and readable without becoming a large bright symbol. The entire empty-slot footprint remains clickable.
+
+**Avoidables:** No extra Add Game push button, highlighted drop rectangle, oversized plus, permanent removal pill or icon overlapping authentic ROM artwork.
+
+**Regression traps:** Preserve the three-ROM limit, ROM replacement and image-cache invalidation. Keep all cartridge changes disabled during installation. Do not modify the canonical cartridge SVG or its `game-artwork` composition hook.
+
+### **9. Make the Display control legible and remove unfinished feature messaging**
+
+**Source:** [app.rs:153–166, 569–597](https://github.com/estyseesghosts/johjoh/blob/178aea115bc793739eab7c8015d76669fd1e909a/crates/johjoh-gui/src/app.rs?utm_source=chatgpt.com#L569-L597) · [views/install.rs:163–226](https://github.com/estyseesghosts/johjoh/blob/178aea115bc793739eab7c8015d76669fd1e909a/crates/johjoh-gui/src/views/install.rs?utm_source=chatgpt.com#L163-L226)
+
+**Deliverables**
+
+Preserve `FieldScaleChoice`, its three existing options and its Port-based availability logic.
+
+For verified HeartGold/SoulSilver games, show the active Silvestris segmented control with normal Aqua selection and readable text.
+
+For Platinum-only selections, replace the permanently disabled segmented control with a short static statement: `Platinum uses its standard display.`
+
+For mixed selections, show the active scaling control and one short note: `Applies to HeartGold and SoulSilver only.`
+
+For the initial empty state, keep the row's layout footprint stable without displaying an apparently broken grey selector.
+
+Remove `Sinjoh scaling isn't available yet.` from the normal UI. It does not help users complete an installation.
+
+Use the existing `theme.colors.text` and `theme.colors.text_secondary` instead of pale hand-selected greys. Keep the segment widths at 63 logical pixels unless the actual text measurements require a small correction.
+
+**Avoidables:** No fake enabled choices, new scaling modes, large explanation boxes, separate selectors per ROM or placeholder sentences.
+
+**Regression traps:** Test HG, SS, PT and mixed combinations. The selected `FieldScaleChoice` must continue to reach `BuildRequest.field_scale` unchanged. No control should move horizontally when another game is added.
+
+### **10. Fix the SD-card destination label and text consistency**
+
+**Source:** [artwork/composite.rs:72–85](https://github.com/estyseesghosts/johjoh/blob/178aea115bc793739eab7c8015d76669fd1e909a/crates/johjoh-gui/src/artwork/composite.rs?utm_source=chatgpt.com#L72-L85) · [app.rs:295–309](https://github.com/estyseesghosts/johjoh/blob/178aea115bc793739eab7c8015d76669fd1e909a/crates/johjoh-gui/src/app.rs?utm_source=chatgpt.com#L295-L309)
+
+**Deliverables**
+
+Add a label-fitting helper that shortens the displayed final path component before insertion into the SD SVG.
+
+It must preserve short names, use a middle ellipsis for longer names, and fit within the authored blue label. It must not rely on the SVG clip path to cut off characters.
+
+Use a conservative text-width budget based on the actual display size, then validate visually with representative narrow, wide and Unicode characters. Do not claim a character-count limit alone guarantees correct text fitting.
+
+Make the complete destination path available in the SD card's tooltip and accessible label. Preserve the full path in the Log.
+
+Keep the label inside the SD graphic. Do not put a second path string or text field underneath it.
+
+Use a coherent font treatment. The current generated SVG hard-codes `font-family="sans-serif"`; align its visible typography with the bundled Aqua font where supported by the SVG renderer, and verify that the actual rasterized output matches rather than assuming GPUI's font registration affects SVG rendering.
+
+**Avoidables:** No tiny compressed text, abrupt clipping, permanently displayed Windows paths, second destination caption or changes to the physical SD-card artwork.
+
+**Regression traps:** Test long names, punctuation, XML escaping, Unicode and Windows/Linux path forms. Preserve the authored SVG hooks and cached image behaviour.
+
+### **11. Correct status grammar, typography and page-state synchronization**
+
+**Source:** [app.rs:411–505](https://github.com/estyseesghosts/johjoh/blob/178aea115bc793739eab7c8015d76669fd1e909a/crates/johjoh-gui/src/app.rs?utm_source=chatgpt.com#L411-L505) · [views/log.rs:11–72](https://github.com/estyseesghosts/johjoh/blob/178aea115bc793739eab7c8015d76669fd1e909a/crates/johjoh-gui/src/views/log.rs?utm_source=chatgpt.com#L11-L72)
+
+**Deliverables**
+
+Introduce one formatter for installed-game counts. It must output `Installed 1 game.`, `Installed 2 games.` or `Installed 3 games.` and be reused for completion/status messages.
+
+Standardize the visual text hierarchy across both pages: regular Aqua UI text, smaller secondary text and monospace only where appropriate for log output.
+
+Correct the completion path in `build_message()`. It currently assigns `self.page = Page::Install` directly when installation succeeds, without publishing the corresponding toolbar command state. Route this transition through `set_page()` or otherwise ensure `publish_commands()` executes.
+
+Keep error guidance concise in the main view and preserve full diagnostic messages in Log.
+
+**Avoidables:** No new font bundle, arbitrary bold text, extra explanatory labels, coloured notification panels or sweeping rewrites of job handling.
+
+**Regression traps:** The selected toolbar item must agree with the visible page after completion, including when the user was viewing Log during an install. Status messages must not wrap into or overlap the primary action. Log copying and saving must remain functional.
+
+### **12. Enforce geometry and verify the finished native appearance**
+
+**Source:** [main.rs:63–305](https://github.com/estyseesghosts/johjoh/blob/178aea115bc793739eab7c8015d76669fd1e909a/crates/johjoh-gui/src/main.rs?utm_source=chatgpt.com#L63-L305) · [artwork/mod.rs:333–363](https://github.com/estyseesghosts/johjoh/blob/178aea115bc793739eab7c8015d76669fd1e909a/crates/johjoh-gui/src/artwork/mod.rs?utm_source=chatgpt.com#L333-L363) · [artwork/assets.rs:29–69](https://github.com/estyseesghosts/johjoh/blob/178aea115bc793739eab7c8015d76669fd1e909a/crates/johjoh-gui/src/artwork/assets.rs?utm_source=chatgpt.com#L29-L69)
+
+**Deliverables**
+
+Update the existing scenario tests for the new geometry, especially the 690-pixel device row, 52-pixel connector and unboxed status area.
+
+Add tests for installed-game pluralization, scaling presentation, SD-label fitting, page/toolbar synchronization, single progress indicator and canonical artwork use.
+
+Build the real Windows GUI. Capture the following states at native resolution: empty, one verified game, HG+SS, all three games, Platinum only, mixed Kohjoh/Sinjoh, installing, success, failure, Log and inactive window.
+
+Capture both the empty and populated states at 100%, 125%, 150% and 200% display scaling.
+
+Perform an explicit visual review against the original seven findings. Reject the pass if any of these are still visible: a hard toolbar/body seam, a large cartridge rectangle, a dark status bar, competing button styles, unreadable controls, clipped destination text or an obviously unfinished transfer graphic.
+
+Run the existing formatting, GUI and non-GUI test suites. Do not treat their success as sufficient evidence that the appearance is correct.
+
+**Avoidables:** No screenshot verification using random game icons, no weakening exact layout tests to broad tolerances, no unrelated core refactoring and no declaration that the design looks good without native captures.
+
+**Regression traps:** Check that ROM validation, progress reporting, cancellation, file selection, SD output and release downloading remain unaffected. The visual pass must not change what gets installed or how it is verified.
+
+## **Execution order and acceptance**
+
+Task 1 — Lock the contract
+
+Tasks 2–3 — Fix the shared visual material
+
+Tasks 4–7 — Correct composition and controls
+
+Tasks 8–11 — Repair details and state consistency
+
+Task 12 — Full visual and functional acceptance
+
+The implementer should not split this into twelve unrelated attempts at polishing the interface. Tasks 2–3 establish the material and rendering constraints; the remaining tasks must use them consistently.
+
+The final handoff must contain the changed files, passing test results, native screenshots, and an explicit account of any remaining deviation from the target. It must also confirm that `Cargo.toml` retains the existing Silvestris and GPUI revisions.
+
+**There is no authorization to change Silvestris in this plan.** If a limitation cannot be solved locally without compromising native window behaviour, document the precise limitation and preserve correct functionality rather than secretly modifying the toolkit.
+
+The design is accepted only after the complete window has been visually reviewed, not because the implementer considers the task list finished.

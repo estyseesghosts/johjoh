@@ -393,3 +393,38 @@ The fifth is adding lifecycle coordination while leaving `Drop` cancellation unc
 Finally, don't point Johjoh at the moving branch. Pin `0d5cc609…`, and move that pin deliberately later.
 
 One verification caveat: Silvestris records Johjoh as having passed its consumer build check against earlier candidate revisions, and the current APIs Johjoh uses are still present at `0d5cc609`. The repository's recorded check predates some of the November 24 M2 fidelity commits, though, so I would still make **pin-only `cargo check -p johjoh-gui` the first migration commit/gate**, rather than treating today's latest head as already proven by that older consumer-check record. [consumer build-check record](https://github.com/estyseesghosts/silvestris/blob/devel/sil-cocoa-fixture/docs/consumers.md#build-check)
+
+## Deferred: one material behind title bar, toolbar and body (recorded 2026-11-27)
+
+Johjoh deliberately remains pinned to Silvestris
+`d575f34cb7472f86015c7421998464ea6247ec81`; this pass does not edit, patch,
+vendor or upgrade Silvestris. The limitation is in the pinned implementation:
+
+- `crates/silvestris/src/chrome.rs` (`WindowFrame::render`, around lines
+  390–486) paints the title and labelled toolbar as one band with
+  `paint::chrome(...)` and mounts the consumer toolbar only inside an
+  absolutely positioned child of that band.
+- `crates/silvestris/src/paint.rs` (`chrome`, around lines 182–225) paints the
+  chrome gradient, a highlight row and a dark separator at the band's bottom
+  edge using the theme chrome tokens (`crates/silvestris-core/src/aqua.rs`
+  lines 650–663: active fill ends `#A7A7A7`, separator `#515151`; inactive
+  ends `#D8D8D8`, separator `#9D9D9D`).
+- `WindowFrame::toolbar(element, height)` accepts a consumer element, but no
+  public API lets a consumer paint *behind* the chrome band or suppress only
+  its own separator. `toolbar_component`/`ToolbarIconButton` also hard-code
+  the dark textured selected bevel.
+
+Johjoh's local workaround uses `WindowFrame::toolbar(element, height)`: a
+Johjoh-owned wrapper paints a transparent grain overlay, hosts the two
+pictorial commands, and covers exactly one device pixel at the toolbar's
+bottom edge with the active/inactive chrome boundary colour. The body painter
+starts from that same colour. This matches the seam visually; it is **not** a
+single texture shared with the native title/toolbar band. The toolbar artwork
+itself still comes from Silvestris's painting underneath the overlay.
+
+A future Silvestris improvement should expose an optional per-window unified
+surface (mount one consumer painter beneath title, toolbar and content, and
+suppress the chrome separator only for opting-in windows) and an optional
+shallow selected appearance for pictorial toolbar buttons. Other Silvestris
+consumers must keep the current appearance unless they opt in. That upstream
+work is explicitly outside this Johjoh pass.
