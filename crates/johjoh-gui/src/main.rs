@@ -22,8 +22,8 @@ gpui::actions!(johjoh, [FocusNext, FocusPrevious]);
 
 const CONTEXT: &str = "Johjoh";
 /// Fixed utility window, in logical pixels (docs/20).
-const WINDOW_W: f32 = 840.;
-const WINDOW_H: f32 = 600.;
+const WINDOW_W: f32 = 800.;
+const WINDOW_H: f32 = 480.;
 
 fn main() {
     gpui_platform::application().run(|cx: &mut App| {
@@ -62,8 +62,13 @@ fn main() {
 
 #[cfg(test)]
 mod tests {
-    use crate::app::{Johjoh, Page};
+    use std::path::PathBuf;
+
+    use gpui::Bounds;
     use silvestris::test_support::scenario::Scenario;
+
+    use crate::app::{Johjoh, Page};
+    use crate::artwork::layout;
 
     fn open() -> Scenario {
         let mut scenario = Scenario::new();
@@ -95,6 +100,15 @@ mod tests {
                 .update(cx, |this, cx| this.set_page(page, cx));
         });
         scenario.draw();
+    }
+
+    fn box_of(scenario: &mut Scenario, selector: &'static str) -> (f32, f32, f32, f32) {
+        let b: Bounds<gpui::Pixels> = scenario.bounds(selector);
+        (f32::from(b.origin.x), f32::from(b.origin.y), f32::from(b.size.width), f32::from(b.size.height))
+    }
+
+    fn near(a: f32, b: f32) -> bool {
+        (a - b).abs() < 2.
     }
 
     #[test]
@@ -129,7 +143,7 @@ mod tests {
     }
 
     #[test]
-    fn dropping_more_than_three_roms_cannot_start_more_than_three_checks() {
+    fn dropping_more_than_three_roms_cannot_start_more_three_checks() {
         let mut scenario = open();
         scenario.update(|window, cx| {
             window.root::<Johjoh>().flatten().expect("root view").update(cx, |this, cx| {
@@ -145,11 +159,15 @@ mod tests {
     fn the_appliance_body_has_one_status_strip_and_no_log_pane() {
         let mut scenario = open();
         scenario.draw();
-        let strip = scenario.bounds("status-strip");
-        assert!((f32::from(strip.size.height) - 60.).abs() < 2.);
+        let (_, _, _, height) = box_of(&mut scenario, "status-strip");
+        assert!(near(height, layout::STATUS_H));
         assert!(scenario.try_bounds("sd-card").is_some());
         assert!(scenario.try_bounds("field-scale").is_some());
         assert!(scenario.try_bounds("install").is_some());
+        assert!(scenario.try_bounds("device-row").is_some());
+        assert!(scenario.try_bounds("cartridge-rack").is_some());
+        assert!(scenario.try_bounds("transfer-channel").is_some());
+        assert!(scenario.try_bounds("scale-row").is_some());
         assert!(scenario.try_bounds("log-page").is_none());
     }
 
@@ -160,12 +178,56 @@ mod tests {
             let window = scenario.active_window();
             scenario.app().simulate_window_scale_factor_change(window, factor);
             scenario.draw();
-            let strip = scenario.bounds("status-strip");
-            assert!(
-                (f32::from(strip.size.height) - 60.).abs() < 2.,
-                "status baseline moved at {factor}x"
-            );
+            let (_, _, _, height) = box_of(&mut scenario, "status-strip");
+            assert!(near(height, layout::STATUS_H), "status baseline moved at {factor}x");
         }
+    }
+
+    /// Stable geometry is the point of the appliance: no drift at any DPI.
+    #[test]
+    fn the_locked_appliance_geometry_survives_every_supported_display_scale() {
+        let mut scenario = open();
+        for factor in [1.0, 1.25, 1.5, 2.0] {
+            let window = scenario.active_window();
+            scenario.app().simulate_window_scale_factor_change(window, factor);
+            scenario.draw();
+            let (_, _, row_w, _) = box_of(&mut scenario, "device-row");
+            let (rack_x, _, rack_w, rack_h) = box_of(&mut scenario, "cartridge-rack");
+            let (channel_x, _, channel_w, _) = box_of(&mut scenario, "transfer-channel");
+            let (sd_x, _, sd_w, _) = box_of(&mut scenario, "sd-card");
+            let (_, _, _, field_w) = box_of(&mut scenario, "field-scale");
+            let (_, scale_y, _, scale_h) = box_of(&mut scenario, "scale-row");
+            let (_, status_y, _, status_h) = box_of(&mut scenario, "status-strip");
+
+            assert!(near(row_w, layout::CONTENT_W), "row width at {factor}x");
+            assert!(near(rack_w, layout::RACK_W), "rack width at {factor}x");
+            assert!(near(rack_h, layout::RACK_H), "rack height at {factor}x");
+            assert!(near(channel_w, layout::CONNECTOR_W), "groove width at {factor}x");
+            assert!(near(sd_w, layout::SD_W), "SD width at {factor}x");
+            assert!(near(scale_h, layout::SCALE_H), "scale height at {factor}x");
+            assert!(near(status_h, layout::STATUS_H), "status height at {factor}x");
+            assert!(field_w < 200., "compact segments became a 360 px bar at {factor}x");
+
+            // Source → groove → destination, with no overlap, in stable slots.
+            assert!(rack_x + rack_w <= channel_x, "rack overlaps groove at {factor}x");
+            assert!(channel_x + channel_w <= sd_x, "groove overlaps SD at {factor}x");
+            assert!(scale_y + scale_h <= status_y, "status is not below scaling at {factor}x");
+        }
+    }
+
+    #[test]
+    fn the_whole_appliance_is_vertically_centered_not_top_pinned() {
+        let mut scenario = open();
+        let (_, row_y, _, row_h) = box_of(&mut scenario, "device-row");
+        let (_, _, _, scale_h) = box_of(&mut scenario, "scale-row");
+        let (_, status_y, _, status_h) = box_of(&mut scenario, "status-strip");
+        let (_, page_y, _, page_h) = box_of(&mut scenario, "install-page");
+        let top = row_y - page_y;
+        let bottom = page_y + page_h - (status_y + status_h);
+        assert!(top > 8., "the device row is pinned to the top: {top}");
+        assert!(bottom > 8., "the status strip is pinned to the bottom: {bottom}");
+        assert!((top - bottom).abs() < 40., "composition is not centered: {top} vs {bottom}");
+        assert!(status_y >= row_y + row_h + scale_h, "scale/status must not overlap");
     }
 
     #[test]
@@ -174,5 +236,69 @@ mod tests {
         assert!(!read(&mut scenario, |s| s.scale_availability().enabled));
         scenario.click("segment-scale-sharp-wide");
         assert_eq!(read(&mut scenario, |s| s.field_scale), johjoh_core::FieldScaleChoice::Original125);
+    }
+
+    #[test]
+    fn changing_the_destination_preserves_roms_and_field_scale() {
+        let mut scenario = open();
+        scenario.update(|window, cx| {
+            window.root::<Johjoh>().flatten().expect("root view").update(cx, |this, cx| {
+                this.add_roms(vec![PathBuf::from("heartgold.nds")], cx);
+                this.field_scale = johjoh_core::FieldScaleChoice::SharpLarge;
+                this.set_destination(PathBuf::from(r"E:\long\destination\johjoh-test"), cx);
+            });
+        });
+        let (count, scale, path, log) = read(&mut scenario, |s| {
+            (s.roms.len(), s.field_scale, s.destination.clone(), s.log.iter().cloned().collect::<Vec<_>>())
+        });
+        assert_eq!(count, 1);
+        assert_eq!(scale, johjoh_core::FieldScaleChoice::SharpLarge);
+        assert_eq!(path.as_deref(), Some(std::path::Path::new(r"E:\long\destination\johjoh-test")));
+        assert!(log.iter().any(|line| line.contains(r"E:\long\destination\johjoh-test")), "full path must live in Log");
+    }
+
+    // ---- Source-level regressions for the two implementation mistakes -----
+
+    /// The body of a free function, from its signature to its matching brace.
+    fn function_body<'a>(source: &'a str, signature: &str) -> &'a str {
+        let start = source.find(signature).unwrap_or_else(|| panic!("no {signature}"));
+        let open = source[start..].find('{').unwrap() + start;
+        let mut depth = 0usize;
+        for (offset, c) in source[open..].char_indices() {
+            match c {
+                '{' => depth += 1,
+                '}' => {
+                    depth -= 1;
+                    if depth == 0 {
+                        return &source[open..open + offset + 1];
+                    }
+                }
+                _ => {}
+            }
+        }
+        panic!("unbalanced body for {signature}");
+    }
+
+    #[test]
+    fn the_transfer_groove_has_no_progress_indicator_or_second_progress_bar() {
+        let artwork = include_str!("artwork/mod.rs");
+        let install = include_str!("views/install.rs");
+        let connector = function_body(artwork, "pub fn connector(");
+        assert!(!connector.contains("ProgressIndicator"), "the groove is not a progress control");
+        assert!(!connector.contains("progress"), "the groove has no progress input");
+        assert!(!artwork.contains("channel-progress"));
+        assert!(!install.contains("channel-progress"));
+        assert_eq!(install.matches("app.progress(").count(), 1, "only the status strip may call progress()");
+        assert!(install.contains("status-progress"));
+    }
+
+    #[test]
+    fn transparent_assets_are_dimmed_by_image_alpha_not_rectangles() {
+        let artwork = include_str!("artwork/mod.rs");
+        for signature in ["pub fn cartridge(", "pub fn empty_cartridge(", "pub fn sd_card("] {
+            let body = function_body(artwork, signature);
+            assert!(!body.contains(".bg("), "{signature} paints a rectangular overlay");
+            assert!(body.contains(".opacity("), "{signature} must dim the image itself");
+        }
     }
 }

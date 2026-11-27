@@ -22,8 +22,10 @@ use super::assets::{GAME_ART_ANCHOR, NDS_CART_SVG, SD_CARD_SVG, SD_LABEL_ANCHOR}
 use crate::image;
 
 /// Logical slot sizes, matching the locked appliance geometry (docs/20).
-pub const CARTRIDGE_SLOT: u32 = 132;
-pub const SD_SLOT: u32 = 160;
+/// Three 140 px cartridges plus two 10 px gaps leave 10 px margins in the
+/// 460 px tray; `slot_sized()` rasterizes each SVG at its exact display size.
+pub const CARTRIDGE_SLOT: u32 = 140;
+pub const SD_SLOT: u32 = 150;
 
 fn escape_xml(value: &str) -> String {
     let mut out = String::with_capacity(value.len());
@@ -43,7 +45,7 @@ fn escape_xml(value: &str) -> String {
 /// Give the derived SVG the exact intrinsic size of its slot so GPUI
 /// rasterizes it once at the size it will be shown, rather than scaling a
 /// 512 px bitmap down with a filtering sampler.
-fn slot_sized(svg: &str, size: u32) -> String {
+pub(crate) fn slot_sized(svg: &str, size: u32) -> String {
     svg.replacen(
         "width=\"512\" height=\"512\"",
         &format!("width=\"{size}\" height=\"{size}\""),
@@ -68,7 +70,7 @@ pub fn cartridge_svg(icon_png: &[u8]) -> Option<Vec<u8>> {
 }
 
 /// Put the final path component on the SD card's inset blue label, not on the
-/// plastic shell. The long path stays outside the card, in one truncated line.
+/// plastic shell. The full display path belongs in Log, never below the card.
 pub fn sd_card_svg(name: &str) -> Option<Vec<u8>> {
     if !SD_CARD_SVG.contains(SD_LABEL_ANCHOR) {
         return None;
@@ -159,7 +161,7 @@ mod tests {
         assert!(svg.contains("clip-path=\"url(#game-label-clip)\""));
         assert!(svg.contains("href=\"data:image/png;base64,"));
         assert!(svg.contains("image-rendering:pixelated"));
-        assert!(svg.contains("width=\"132\" height=\"132\""));
+        assert!(svg.contains("width=\"140\" height=\"140\""));
         assert!(!svg.contains("width=\"512\" height=\"512\""));
     }
 
@@ -188,7 +190,7 @@ mod tests {
         assert!(svg.contains("A&amp;B &lt;Games&gt;"));
         assert!(svg.contains("id=\"destination-name\""));
         assert!(svg.contains("clip-path=\"url(#label-clip)\""));
-        assert!(svg.contains("width=\"160\" height=\"160\""));
+        assert!(svg.contains("width=\"150\" height=\"150\""));
         assert!(!svg.contains("A&B <Games>"));
     }
 }

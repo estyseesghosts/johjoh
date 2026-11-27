@@ -17,23 +17,18 @@ fn grey(r: u8, g: u8, b: u8, a: f32) -> gpui::Hsla {
 }
 
 /// Deterministic streak positions, in logical pixels from the top of the body.
-/// Only a few luminance values are used: these read as brushed metal, not as
-/// a striped pattern, and do not depend on time or on the window contents.
-const STREAKS: [(f32, u8, f32); 14] = [
-    (9., 250, 0.030),
-    (23., 60, 0.022),
-    (38., 248, 0.026),
-    (57., 70, 0.018),
-    (74., 250, 0.024),
-    (93., 65, 0.020),
-    (112., 248, 0.028),
-    (139., 60, 0.016),
-    (164., 248, 0.022),
-    (191., 70, 0.020),
-    (227., 250, 0.026),
-    (268., 60, 0.018),
-    (312., 248, 0.022),
-    (361., 70, 0.016),
+/// Only nine faint rows remain: they read as aluminium at a glance and
+/// effectively disappear while looking at controls. No ruled-paper striping.
+const STREAKS: [(f32, u8, f32); 9] = [
+    (13., 250, 0.014),
+    (37., 70, 0.012),
+    (64., 248, 0.015),
+    (91., 65, 0.010),
+    (118., 250, 0.013),
+    (147., 70, 0.011),
+    (183., 248, 0.014),
+    (224., 60, 0.010),
+    (281., 250, 0.012),
 ];
 
 /// The one reusable metal painter. Mount it under the whole appliance body.
@@ -46,11 +41,12 @@ impl BrushedMetalSurface {
             .inset(px(0.))
             .bg(linear_gradient(
                 180.,
-                linear_color_stop(grey(222, 225, 228, 1.), 0.),
-                linear_color_stop(grey(176, 181, 186, 1.), 1.),
+                linear_color_stop(grey(211, 214, 217, 1.), 0.),
+                linear_color_stop(grey(177, 181, 184, 1.), 1.),
             ));
 
-        // A slightly brighter upper third, then stationary hairline streaks.
+        // One weak upper glaze, then stationary hairline streaks that are
+        // barely detectable when looked at directly.
         surface = surface.child(
             div()
                 .absolute()
@@ -60,7 +56,7 @@ impl BrushedMetalSurface {
                 .h(px(180.))
                 .bg(linear_gradient(
                     180.,
-                    linear_color_stop(grey(246, 248, 250, 0.34), 0.),
+                    linear_color_stop(grey(246, 248, 250, 0.16), 0.),
                     linear_color_stop(grey(246, 248, 250, 0.), 1.),
                 )),
         );
@@ -97,18 +93,19 @@ impl BrushedMetalSurface {
             .into_any_element()
     }
 
-    /// A slightly recessed plate of the same metal family. Controls feel
-    /// mounted *into* the appliance rather than floating on separate cards.
+    /// A shallow bay machined into the same chassis, not a GroupBox or a
+    /// giant grey card: very low-contrast side edges, a darker top inset and
+    /// a pale lower edge, with no rounded corners and no title.
     pub fn recessed_plate() -> AnyElement {
         div()
             .absolute()
             .inset(px(0.))
             .border_1()
-            .border_color(grey(120, 126, 132, 0.28))
+            .border_color(grey(120, 126, 132, 0.16))
             .bg(linear_gradient(
                 180.,
-                linear_color_stop(grey(205, 210, 214, 1.), 0.),
-                linear_color_stop(grey(170, 175, 180, 1.), 1.),
+                linear_color_stop(grey(192, 196, 200, 1.), 0.),
+                linear_color_stop(grey(168, 172, 176, 1.), 1.),
             ))
             .child(
                 div()
@@ -117,7 +114,7 @@ impl BrushedMetalSurface {
                     .left(px(1.))
                     .right(px(1.))
                     .h(px(1.))
-                    .bg(grey(50, 54, 58, 0.22)),
+                    .bg(grey(50, 54, 58, 0.18)),
             )
             .child(
                 div()
@@ -126,7 +123,7 @@ impl BrushedMetalSurface {
                     .left(px(1.))
                     .right(px(1.))
                     .h(px(1.))
-                    .bg(grey(255, 255, 255, 0.34)),
+                    .bg(grey(255, 255, 255, 0.26)),
             )
             .into_any_element()
     }
@@ -141,7 +138,8 @@ mod tests {
         for i in 1..STREAKS.len() {
             assert!(STREAKS[i].0 > STREAKS[i - 1].0, "streaks must be in a fixed order");
         }
-        assert!(STREAKS.iter().all(|(_, _, a)| *a <= 0.03));
+        assert!((8..=10).contains(&STREAKS.len()));
+        assert!(STREAKS.iter().all(|(_, _, a)| *a <= 0.015));
         assert!(STREAKS.iter().all(|(_, v, _)| (60..=250).contains(v)));
     }
 }

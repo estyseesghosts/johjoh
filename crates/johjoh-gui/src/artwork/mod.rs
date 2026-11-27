@@ -7,6 +7,10 @@
 //!
 //! One light source from above, straight-on shelf perspective, consistent
 //! material weight. Blue/green is reserved for readiness/success.
+//!
+//! Transparent assets are dimmed by applying opacity to the **image element**.
+//! Never lay a rectangle over an SVG's transparent bounds: that produces the
+//! dark squares that made an install look broken.
 
 pub mod assets;
 pub mod composite;
@@ -26,6 +30,31 @@ pub use metal::BrushedMetalSurface;
 const EDGE: [u8; 4] = [26, 29, 33, 255];
 const LABEL: [u8; 4] = [242, 240, 232, 255];
 
+/// The appliance's fixed geometry, kept together so the device row cannot
+/// drift out of its 680 px parent (docs/20).
+pub mod layout {
+    /// Shared width of the device row and the scaling region.
+    pub const CONTENT_W: f32 = 680.;
+    /// Shallow equipment tray.
+    pub const RACK_W: f32 = 460.;
+    pub const RACK_H: f32 = 200.;
+    /// Fixed spaces inside the device row and between the three slots.
+    pub const ROW_GAP: f32 = 14.;
+    pub const SLOT_GAP: f32 = 10.;
+    /// Engraved transfer channel; not a progress control.
+    pub const CONNECTOR_W: f32 = 42.;
+    pub const CONNECTOR_H: f32 = 12.;
+    /// SD device footprint.
+    pub const SD_W: f32 = 150.;
+    /// Height of the whole device row.
+    pub const DEVICE_ROW_H: f32 = 210.;
+    /// Compact scaling region and graphite status strip.
+    pub const SCALE_H: f32 = 52.;
+    pub const STATUS_H: f32 = 56.;
+    /// Body inset.
+    pub const INSET: f32 = 18.;
+}
+
 fn rgba(c: [u8; 4], a: f32) -> Hsla {
     let mut h = hsla(Rgba8 { r: c[0], g: c[1], b: c[2], a: c[3] });
     h.a *= a;
@@ -41,130 +70,106 @@ pub enum CartState {
     Failed,
 }
 
-/// A loaded cartridge: the authored shell and clip at one fixed footprint,
-/// with only a short caption underneath. `dim` subdues the deck during install
-/// without changing its geometry.
-pub fn cartridge(image: Option<Arc<Image>>, caption: &str, state: CartState, dim: bool, cx: &mut App) -> AnyElement {
-    let theme = cx.theme().clone();
-    let colour = match state {
-        CartState::Verified => hsla(theme.colors.text),
-        CartState::Checking => hsla(theme.colors.text_secondary),
-        CartState::Failed => hsla(theme.colors.error),
-    };
-    let mut shell = div()
-        .relative()
-        .w(px(composite::CARTRIDGE_SLOT as f32))
-        .h(px(composite::CARTRIDGE_SLOT as f32))
-        .flex_none();
-    shell = match image {
-        Some(image) => shell.child(img(image).w(px(composite::CARTRIDGE_SLOT as f32)).h(px(composite::CARTRIDGE_SLOT as f32))),
-        None => shell.child(img(composite::blank_cartridge_image()).w(px(composite::CARTRIDGE_SLOT as f32)).h(px(composite::CARTRIDGE_SLOT as f32))),
-    };
-    if dim || state != CartState::Verified {
-        shell = shell.child(
-            div()
-                .absolute()
-                .top(px(0.))
-                .left(px(0.))
-                .right(px(0.))
-                .bottom(px(0.))
-                .bg(rgba(EDGE, if dim { 0.48 } else { 0.30 })),
-        );
+/// Opacity of the cartridge *image*, never of a rectangle behind it.
+/// Verified idle is full colour; an active install only subdues it slightly,
+/// and checking/failed shells are quieter still while their caption carries
+/// the status semantics.
+pub fn cartridge_image_opacity(state: CartState, dim: bool) -> f32 {
+    match state {
+        CartState::Verified if dim => 0.82,
+        CartState::Verified => 1.0,
+        CartState::Checking => 0.72,
+        CartState::Failed => 0.78,
     }
+}
+
+/// The 140 × 140 cartridge itself. Its transparent alpha is untouched apart
+/// from the image element's opacity; the authored shadow floats over the metal.
+pub fn cartridge(image: Option<Arc<Image>>, state: CartState, dim: bool) -> AnyElement {
+    let source = image.unwrap_or_else(composite::blank_cartridge_image);
+    let size = px(composite::CARTRIDGE_SLOT as f32);
+    img(source)
+        .w(size)
+        .h(size)
+        .opacity(cartridge_image_opacity(state, dim))
+        .into_any_element()
+}
+
+/// The invitation slot: a subdued empty cartridge with a restrained `+` in
+/// its own label area and the only `Add Game…` caption *underneath* it.
+/// Drag-over colours the invitation with Aqua blue; it never fills a square.
+pub fn empty_cartridge(drag_over: bool, cx: &mut App) -> AnyElement {
+    let theme = cx.theme().clone();
+    let ink = if drag_over { hsla(theme.colors.focus_ring) } else { rgba(LABEL, 0.9) };
+    let size = px(composite::CARTRIDGE_SLOT as f32);
     div()
         .flex()
         .flex_col()
         .items_center()
         .gap(px(2.))
-        .child(shell)
         .child(
             div()
-                .w(px(composite::CARTRIDGE_SLOT as f32))
+                .relative()
+                .w(size)
+                .h(size)
+                .flex_none()
+                .child(
+                    img(composite::blank_cartridge_image())
+                        .w(size)
+                        .h(size)
+                        .opacity(if drag_over { 0.78 } else { 0.65 }),
+                )
+                .child(
+                    div()
+                        .absolute()
+                        .top(px(52.))
+                        .left(px(10.))
+                        .right(px(10.))
+                        .text_center()
+                        .text_size(px(theme.type_.size_regular))
+                        .text_color(ink)
+                        .child("+"),
+                ),
+        )
+        .child(
+            div()
+                .w(size)
                 .truncate()
                 .text_center()
                 .text_size(px(theme.type_.size_small))
-                .text_color(colour)
-                .child(SharedString::from(caption.to_string())),
+                .text_color(ink)
+                .child(SharedString::from(if drag_over { "Drop ROM" } else { "Add Game…" })),
         )
         .into_any_element()
 }
 
-/// The invitation slot: a subdued empty cartridge, never three empty shells.
-/// Drag-over uses a quiet Aqua focus glow, not a dashed web-style rectangle.
-pub fn empty_cartridge(drag_over: bool, cx: &mut App) -> AnyElement {
-    let theme = cx.theme().clone();
-    let mut shell = div()
-        .relative()
-        .w(px(composite::CARTRIDGE_SLOT as f32))
-        .h(px(composite::CARTRIDGE_SLOT as f32))
-        .flex_none()
-        .child(
-            img(composite::blank_cartridge_image())
-                .w(px(composite::CARTRIDGE_SLOT as f32))
-                .h(px(composite::CARTRIDGE_SLOT as f32)),
-        )
-        .child(
-            div()
-                .absolute()
-                .top(px(0.))
-                .left(px(0.))
-                .right(px(0.))
-                .bottom(px(0.))
-                .bg(rgba(EDGE, 0.58)),
-        )
-        .child(
-            div()
-                .absolute()
-                .top(px(52.))
-                .left(px(10.))
-                .right(px(10.))
-                .text_center()
-                .text_size(px(theme.type_.size_small))
-                .text_color(rgba(LABEL, 0.9))
-                .child(if drag_over { "Drop ROM" } else { "Add Game…" }),
-        );
-    if drag_over {
-        shell = shell.border_2().border_color(hsla(theme.colors.focus_ring));
-    }
-    div().flex().flex_col().items_center().gap(px(2.)).child(shell).into_any_element()
+/// Opacity of the unchosen SD-card image. The card is dimmed as an object;
+/// no translucent rectangle is painted behind it.
+pub fn sd_image_opacity(chosen: bool) -> f32 {
+    if chosen { 1.0 } else { 0.65 }
 }
 
 /// The SD card is the destination affordance. It never changes size. The
-/// destination name is already composited onto the authored inset label.
-pub fn sd_card(image: Arc<Image>, path: &str, chosen: bool, cx: &mut App) -> AnyElement {
+/// destination name is already composited onto the authored inset label, so
+/// the caption below is optional and omitted once a destination is chosen.
+pub fn sd_card(image: Arc<Image>, caption: Option<&str>, chosen: bool, cx: &mut App) -> AnyElement {
     let theme = cx.theme().clone();
-    let mut shell = div()
-        .relative()
-        .w(px(composite::SD_SLOT as f32))
-        .h(px(composite::SD_SLOT as f32))
-        .flex_none()
-        .child(img(image).w(px(composite::SD_SLOT as f32)).h(px(composite::SD_SLOT as f32)));
-    if !chosen {
-        shell = shell.child(
-            div()
-                .absolute()
-                .top(px(0.))
-                .left(px(0.))
-                .right(px(0.))
-                .bottom(px(0.))
-                .bg(rgba(EDGE, 0.28)),
-        );
-    }
+    let size = px(composite::SD_SLOT as f32);
     div()
         .flex()
         .flex_col()
         .items_center()
         .gap(px(6.))
-        .child(shell)
-        .child(
+        .child(img(image).w(size).h(size).opacity(sd_image_opacity(chosen)))
+        .children(caption.map(|text| {
             div()
-                .w(px(composite::SD_SLOT as f32))
+                .w(size)
                 .truncate()
                 .text_center()
                 .text_size(px(theme.type_.size_small))
                 .text_color(hsla(theme.colors.text_secondary))
-                .child(SharedString::from(path.to_string())),
-        )
+                .child(SharedString::from(text.to_string()))
+        }))
         .into_any_element()
 }
 
@@ -176,26 +181,25 @@ pub enum ConnectorState {
     Success,
 }
 
-/// One recessed groove between rack and SD: a single arrowhead, not three
-/// connectors. During a job the supplied progress indicator travels in it;
-/// with reduced motion it becomes a static highlighted channel.
-pub fn connector(state: ConnectorState, progress: Option<AnyElement>, cx: &mut App) -> AnyElement {
+/// One 42 × 12-ish recessed groove between rack and SD: a dark 1 px upper
+/// line, a pale 1 px lower highlight, one 2 px central rule and a single
+/// arrowhead. State changes only the rule/arrow colour. There is no barber
+/// pole, no animation, no `ProgressIndicator` and no orange progress state.
+pub fn connector(state: ConnectorState, cx: &mut App) -> AnyElement {
     let theme = cx.theme().clone();
     let colour = match state {
         ConnectorState::Success => hsla(theme.colors.success),
         ConnectorState::Ready => hsla(theme.colors.focus_ring),
-        ConnectorState::Installing => hsla(theme.colors.warning),
+        ConnectorState::Installing => rgba([24, 116, 214, 255], 1.),
         ConnectorState::Incomplete => rgba([150, 155, 160, 255], 1.),
     };
-    let mut groove = div()
+    div()
+        .id("transfer-channel")
+        .debug_selector(|| "transfer-channel".to_string())
         .relative()
-        .w(px(56.))
-        .h(px(16.))
+        .w(px(layout::CONNECTOR_W))
+        .h(px(layout::CONNECTOR_H))
         .flex_none()
-        .flex()
-        .items_center()
-        .justify_center()
-        .bg(rgba([140, 146, 152, 255], 0.55))
         .child(
             div()
                 .absolute()
@@ -213,19 +217,30 @@ pub fn connector(state: ConnectorState, progress: Option<AnyElement>, cx: &mut A
                 .right(px(0.))
                 .h(px(1.))
                 .bg(rgba(LABEL, 0.3)),
-        );
-    if state == ConnectorState::Installing && progress.is_some() && !cx.reduce_motion() {
-        groove = groove.child(div().w(px(40.)).children(progress));
-    } else {
-        groove = groove
-            .child(div().w(px(26.)).h(px(2.)).bg(colour))
-            .child(div().text_color(colour).child("›"));
-    }
-    groove.into_any_element()
+        )
+        .child(
+            div()
+                .absolute()
+                .top(px(5.))
+                .left(px(3.))
+                .right(px(11.))
+                .h(px(2.))
+                .bg(colour),
+        )
+        .child(
+            div()
+                .absolute()
+                .top(px(0.))
+                .right(px(3.))
+                .text_size(px(11.))
+                .text_color(colour)
+                .child("›"),
+        )
+        .into_any_element()
 }
 
 /// The single recessed graphite instrument strip: lamp, one primary line,
-/// optional secondary line, progress and the one action share one surface.
+/// optional secondary line, the one progress bar and the one action group.
 pub fn status_display(
     primary: &str,
     secondary: Option<&str>,
@@ -246,20 +261,39 @@ pub fn status_display(
         .id("status-strip")
         .debug_selector(|| "status-strip".to_string())
         .w_full()
-        .h(px(60.))
+        .h(px(layout::STATUS_H))
         .flex_none()
         .overflow_hidden()
         .border_1()
         .border_color(rgba(EDGE, 1.))
         .bg(gpui::linear_gradient(
             180.,
-            gpui::linear_color_stop(rgba([62, 69, 76, 255], 1.), 0.),
-            gpui::linear_color_stop(rgba([42, 48, 54, 255], 1.), 1.),
+            gpui::linear_color_stop(rgba([72, 78, 84, 255], 1.), 0.),
+            gpui::linear_color_stop(rgba([55, 61, 67, 255], 1.), 1.),
         ))
         .flex()
         .items_center()
         .gap(px(10.))
         .px(px(12.))
+        // Inner bevel, inside the outside border.
+        .child(
+            div()
+                .absolute()
+                .top(px(1.))
+                .left(px(1.))
+                .right(px(1.))
+                .h(px(1.))
+                .bg(rgba(EDGE, 0.55)),
+        )
+        .child(
+            div()
+                .absolute()
+                .bottom(px(1.))
+                .left(px(1.))
+                .right(px(1.))
+                .h(px(1.))
+                .bg(rgba(LABEL, 0.12)),
+        )
         .child(div().w(px(10.)).h(px(10.)).rounded_full().bg(colour).flex_none())
         .child(
             div()
@@ -307,5 +341,23 @@ mod tests {
         let _ = rgba(LABEL, 1.0);
         let _ = ConnectorState::Success;
         let _ = Lamp::Blue;
+    }
+
+    #[test]
+    fn dimming_is_image_alpha_in_every_transparent_asset_path() {
+        assert_eq!(cartridge_image_opacity(CartState::Verified, false), 1.0);
+        assert!((cartridge_image_opacity(CartState::Verified, true) - 0.82).abs() < f32::EPSILON);
+        assert!((cartridge_image_opacity(CartState::Checking, false) - 0.72).abs() < f32::EPSILON);
+        assert!((cartridge_image_opacity(CartState::Failed, false) - 0.78).abs() < f32::EPSILON);
+        assert!((sd_image_opacity(false) - 0.65).abs() < f32::EPSILON);
+        assert_eq!(sd_image_opacity(true), 1.0);
+    }
+
+    #[test]
+    fn the_layout_constants_still_compose_a_680_px_row() {
+        let row = layout::RACK_W + layout::ROW_GAP + layout::CONNECTOR_W + layout::ROW_GAP + layout::SD_W;
+        assert_eq!(row, layout::CONTENT_W);
+        let slots = 3. * composite::CARTRIDGE_SLOT as f32 + 2. * layout::SLOT_GAP;
+        assert_eq!(slots, layout::RACK_W - 2. * layout::SLOT_GAP);
     }
 }

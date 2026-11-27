@@ -1,0 +1,78 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="-45 -31 466 466">
+  <title>Unbranded DS-style cartridge</title>
+  <desc>Editable Snow Leopard-inspired vector icon. Insert game artwork in the game-artwork group, clipped to the main label. The background is transparent.</desc>
+  <defs>
+    <!-- Source cartridge silhouette, with its characteristic large lower-left radius. -->
+    <path id="silhouette" d="M18.32 0 H358.329 C368.435 0 376.657 8.227 376.657 18.324 V380.301 C376.657 390.402 368.45 398.629 358.36 398.629 H73.159 C32.816 398.629 0 365.805 0 325.461 V18.324 C0 8.227 8.222 0 18.32 0 Z"/>
+    <clipPath id="shell-clip" clipPathUnits="userSpaceOnUse"><path d="M18.32 0 H358.329 C368.435 0 376.657 8.227 376.657 18.324 V380.301 C376.657 390.402 368.45 398.629 358.36 398.629 H73.159 C32.816 398.629 0 365.805 0 325.461 V18.324 C0 8.227 8.222 0 18.32 0 Z"/></clipPath>
+    <path id="label-recess" d="M55.57 26.1 H322.1 Q338.49 26.1 338.49 42.5 V333.17 Q338.49 349.57 322.1 349.57 H69.74 Q64.5 349.57 60.3 345.4 L42.7 327.8 Q39.18 324.2 39.18 318.85 V42.5 Q39.18 26.1 55.57 26.1 Z"/>
+    <path id="label-header" d="M55.57 32.5 H322.1 Q332.1 32.5 332.1 42.5 V82 L239.2 88 Q237.2 88.1 234.8 86.7 L230 83.7 Q228 82.2 225.8 82.2 H150.1 Q147.9 82.2 145.8 83.7 L140.7 86.7 Q138.8 88.2 136.5 88 L45.57 82.3 V42.5 Q45.57 32.5 55.57 32.5 Z"/>
+    <!-- The lower label has the original stepped upper edge and clipped lower-left corner. -->
+    <path id="label-shape" d="M45.57 87 L136.4 92.8 Q140.5 93 143.4 90.8 L149.2 87.3 Q150 86.8 151.3 86.8 H225.1 Q226.2 86.8 227.2 87.4 L233 90.9 Q236 93 239.7 92.8 L332.1 86.8 V333.17 Q332.1 343.15 322.1 343.15 H69.74 Q67.5 343.15 65.1 340.7 L48 323.6 Q45.57 321.2 45.57 318.85 Z"/>
+    <clipPath id="game-label-clip" clipPathUnits="userSpaceOnUse"><path d="M45.57 87 L136.4 92.8 Q140.5 93 143.4 90.8 L149.2 87.3 Q150 86.8 151.3 86.8 H225.1 Q226.2 86.8 227.2 87.4 L233 90.9 Q236 93 239.7 92.8 L332.1 86.8 V333.17 Q332.1 343.15 322.1 343.15 H69.74 Q67.5 343.15 65.1 340.7 L48 323.6 Q45.57 321.2 45.57 318.85 Z"/></clipPath>
+    <linearGradient id="outer-rim" x1="0" y1="0" x2=".15" y2="1">
+      <stop stop-color="#85888c"/><stop offset=".025" stop-color="#4b4e52"/><stop offset=".16" stop-color="#202226"/><stop offset=".72" stop-color="#292b2e"/><stop offset=".96" stop-color="#101113"/><stop offset="1" stop-color="#050608"/>
+    </linearGradient>
+    <linearGradient id="rim-light" x1="0" y1="0" x2=".65" y2="1">
+      <stop stop-color="#e0e2e5"/><stop offset=".09" stop-color="#8f9297"/><stop offset=".28" stop-color="#3b3d40"/><stop offset=".7" stop-color="#17191b"/><stop offset="1" stop-color="#777a7e"/>
+    </linearGradient>
+    <linearGradient id="face" x1="0" y1="0" x2=".25" y2="1">
+      <stop stop-color="#64676b"/><stop offset=".13" stop-color="#44474a"/><stop offset=".45" stop-color="#35373a"/><stop offset=".82" stop-color="#2d2f32"/><stop offset="1" stop-color="#3c3e41"/>
+    </linearGradient>
+    <radialGradient id="face-light" cx=".22" cy=".03" r=".86" gradientTransform="matrix(1 0 0 .75 0 0)">
+      <stop stop-color="#e5e7ec" stop-opacity=".2"/><stop offset="1" stop-color="#e5e7ec" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="sheen" x1="0" y1="0" x2=".8" y2="1">
+      <stop stop-color="#fff" stop-opacity=".43"/><stop offset=".35" stop-color="#e5e8ed" stop-opacity=".16"/><stop offset="1" stop-color="#fff" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="recess" x1="0" y1="0" x2="0" y2="1">
+      <stop stop-color="#08090a"/><stop offset=".55" stop-color="#1c1e20"/><stop offset="1" stop-color="#64676a"/>
+    </linearGradient>
+    <linearGradient id="recess-edge" x1="0" y1="0" x2=".25" y2="1">
+      <stop stop-color="#191a1d"/><stop offset=".48" stop-color="#35373a"/><stop offset="1" stop-color="#9b9da0"/>
+    </linearGradient>
+    <linearGradient id="paper" x1="0" y1="0" x2=".2" y2="1">
+      <stop stop-color="#fdfdfd"/><stop offset=".45" stop-color="#efeff0"/><stop offset="1" stop-color="#d7d8da"/>
+    </linearGradient>
+    <linearGradient id="paper-edge" x1="0" y1="0" x2="0" y2="1">
+      <stop stop-color="#a9aaad"/><stop offset=".2" stop-color="#fff"/><stop offset=".86" stop-color="#c7c9cc"/><stop offset="1" stop-color="#fff"/>
+    </linearGradient>
+    <linearGradient id="artwork-shading" x1="0" y1="0" x2="0" y2="1">
+      <stop stop-color="#000" stop-opacity=".12"/><stop offset=".035" stop-color="#000" stop-opacity="0"/><stop offset=".92" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".065"/>
+    </linearGradient>
+    <linearGradient id="arrow" x1="0" y1="0" x2="0" y2="1">
+      <stop stop-color="#101113"/><stop offset=".3" stop-color="#202226"/><stop offset="1" stop-color="#333538"/>
+    </linearGradient>
+    <filter id="ambient-shadow" x="-.2" y="-.3" width="1.4" height="1.7" color-interpolation-filters="sRGB"><feGaussianBlur stdDeviation="11"/></filter>
+    <filter id="contact-shadow" x="-.2" y="-1.5" width="1.4" height="4" color-interpolation-filters="sRGB"><feGaussianBlur stdDeviation="5"/></filter>
+  </defs>
+  <g id="shadow" fill="#000">
+    <ellipse cx="196" cy="397" rx="176" ry="17" opacity=".19" filter="url(#ambient-shadow)"/>
+    <ellipse cx="197" cy="395" rx="160" ry="8" opacity=".27" filter="url(#contact-shadow)"/>
+  </g>
+  <g id="cartridge-shell">
+    <path d="M18.32 0 H358.329 C368.435 0 376.657 8.227 376.657 18.324 V380.301 C376.657 390.402 368.45 398.629 358.36 398.629 H73.159 C32.816 398.629 0 365.805 0 325.461 V18.324 C0 8.227 8.222 0 18.32 0 Z" fill="url(#outer-rim)"/>
+    <path d="M18.5 2 H358.1 Q374.6 2 374.6 18.5 V379.8 Q374.6 396.5 358.1 396.5 H73.5 C34.1 396.5 2.1 364.4 2.1 325 V18.5 Q2.1 2 18.5 2 Z" fill="none" stroke="#0b0c0e" stroke-width="1.2"/>
+    <path d="M19 6 H357.5 Q370.5 6 370.5 19 V376 Q370.5 389 357.5 389 H74 C36.5 389 6 359 6 321 V19 Q6 6 19 6 Z" fill="url(#face)" stroke="url(#rim-light)" stroke-width="2.3"/>
+    <path d="M19 6 H357.5 Q370.5 6 370.5 19 V376 Q370.5 389 357.5 389 H74 C36.5 389 6 359 6 321 V19 Q6 6 19 6 Z" fill="url(#face-light)"/>
+    <path d="M20 9 H356 Q366.8 9 366.8 20 V26 C267 1 140 25 10 72 V20 Q10 9 20 9 Z" fill="url(#sheen)"/>
+    <path d="M10 80 V21 Q10 10 21 10 H356" fill="none" stroke="#fff" stroke-opacity=".21" stroke-width="1.1" stroke-linecap="round"/>
+    <path d="M9 321 C9 357 38 386 74 386 H356 Q367 386 367 375" fill="none" stroke="#090a0c" stroke-opacity=".55" stroke-width="1.5"/>
+  </g>
+  <g id="label-assembly">
+    <path d="M55.57 26.1 H322.1 Q338.49 26.1 338.49 42.5 V333.17 Q338.49 349.57 322.1 349.57 H69.74 Q64.5 349.57 60.3 345.4 L42.7 327.8 Q39.18 324.2 39.18 318.85 V42.5 Q39.18 26.1 55.57 26.1 Z" fill="url(#recess)" stroke="url(#recess-edge)" stroke-width="2.2"/>
+    <use xmlns:xlink="http://www.w3.org/1999/xlink" xlink:href="#label-header" fill="url(#paper)" stroke="url(#paper-edge)" stroke-width="1.2"/>
+    <use xmlns:xlink="http://www.w3.org/1999/xlink" xlink:href="#label-shape" id="blank-label" fill="url(#paper)"/>
+    <!-- Insert a vector or image here. Artwork bounds: x=45.57 y=86.8 width=286.53 height=256.35. -->
+    <!-- For example: <image x="45.57" y="86.8" width="286.53" height="256.35" preserveAspectRatio="xMidYMid slice" href="game.png"/> -->
+    <g id="game-artwork" clip-path="url(#game-label-clip)"/>
+    <use xmlns:xlink="http://www.w3.org/1999/xlink" xlink:href="#label-shape" fill="url(#artwork-shading)"/>
+    <use xmlns:xlink="http://www.w3.org/1999/xlink" xlink:href="#label-shape" fill="none" stroke="url(#paper-edge)" stroke-width="1.25"/>
+  </g>
+  <g id="insertion-arrow" stroke-linejoin="round">
+    <path d="M163 360 H213.7 L188.35 377.2 Z" fill="url(#arrow)" stroke="#151719" stroke-width="1.15"/>
+    <path d="M163 360.9 L188.35 378.1 L213.7 360.9" fill="none" stroke="#85878a" stroke-opacity=".7" stroke-width="1"/>
+    <path d="M165 360.5 H211.7" fill="none" stroke="#08090a" stroke-width="1"/>
+  </g>
+</svg>

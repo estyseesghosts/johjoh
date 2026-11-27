@@ -1,0 +1,88 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="512" height="512" viewBox="53 18 300 300">
+  <title>Unbranded full-size memory card</title>
+  <desc>Front-view vector icon based on the supplied full-size SD card photograph. The blue plastic shell, write-protect slider, shallow side recess and inset label are editable paths. No trademarks, logos or capacity markings.</desc>
+  <defs>
+    <!-- Outline traced in the coordinate space of the 400 × 333 reference photograph. -->
+    <path id="outline" d="M118 46.5 H260.5 Q262.3 46.5 264 48.2 L293.7 77.9 Q295 79.2 295 81 V122.8 H290.3 Q289 122.8 289 124.1 V135.8 Q289 137 290.3 137 H295 V283 Q295 290.5 287.5 290.5 H228 L226.8 288.7 H178.8 L177.5 290.5 H118 Q110.5 290.5 110.5 283 V159.5 H116 V105.8 H110.5 V54 Q110.5 46.5 118 46.5 Z"/>
+    <clipPath id="shell-clip"><use xlink:href="#outline"/></clipPath>
+    <path id="label" d="M135.2 75.4 H269.2 Q280.4 75.4 280.4 86.6 V262.5 Q280.4 273.7 269.2 273.7 H135.2 Q124 273.7 124 262.5 V86.6 Q124 75.4 135.2 75.4 Z"/>
+    <clipPath id="label-clip"><use xlink:href="#label"/></clipPath>
+    <linearGradient id="rim" gradientUnits="userSpaceOnUse" x1="125" y1="44" x2="272" y2="292">
+      <stop stop-color="#6475ae"/><stop offset=".055" stop-color="#334984"/><stop offset=".28" stop-color="#102453"/><stop offset=".73" stop-color="#172c5d"/><stop offset="1" stop-color="#071329"/>
+    </linearGradient>
+    <linearGradient id="plastic" gradientUnits="userSpaceOnUse" x1="137" y1="49" x2="262" y2="288">
+      <stop stop-color="#384c85"/><stop offset=".12" stop-color="#253c76"/><stop offset=".48" stop-color="#182e66"/><stop offset=".83" stop-color="#142858"/><stop offset="1" stop-color="#233b76"/>
+    </linearGradient>
+    <linearGradient id="bevel" gradientUnits="userSpaceOnUse" x1="123" y1="47" x2="266" y2="291">
+      <stop stop-color="#a3b4d6"/><stop offset=".12" stop-color="#596fa5"/><stop offset=".36" stop-color="#2a407a"/><stop offset=".77" stop-color="#09152f"/><stop offset="1" stop-color="#6576a0"/>
+    </linearGradient>
+    <linearGradient id="gloss" gradientUnits="userSpaceOnUse" x1="151" y1="47" x2="187" y2="102">
+      <stop stop-color="#d8e6ff" stop-opacity=".44"/><stop offset=".48" stop-color="#a0b7e9" stop-opacity=".11"/><stop offset="1" stop-color="#a0b7e9" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="recess" x1="0" y1="0" x2="0" y2="1">
+      <stop stop-color="#060e26"/><stop offset=".65" stop-color="#13234a"/><stop offset="1" stop-color="#6c80ac"/>
+    </linearGradient>
+    <linearGradient id="paper" gradientUnits="userSpaceOnUse" x1="145" y1="75" x2="259" y2="276">
+      <stop stop-color="#ecf8fd"/><stop offset=".12" stop-color="#b9e0f4"/><stop offset=".43" stop-color="#70b6db"/><stop offset=".8" stop-color="#408bb9"/><stop offset="1" stop-color="#66aed2"/>
+    </linearGradient>
+    <linearGradient id="band" gradientUnits="userSpaceOnUse" x1="124" y1="80" x2="280" y2="80">
+      <stop stop-color="#f2db67"/><stop offset=".23" stop-color="#a5cc68"/><stop offset=".48" stop-color="#59bcae"/><stop offset=".73" stop-color="#4899d0"/><stop offset="1" stop-color="#7766ac"/>
+    </linearGradient>
+    <linearGradient id="band-sheen" x1="0" y1="0" x2="0" y2="1">
+      <stop stop-color="#fff" stop-opacity=".44"/><stop offset=".55" stop-color="#fff" stop-opacity=".02"/><stop offset="1" stop-color="#14204b" stop-opacity=".16"/>
+    </linearGradient>
+    <radialGradient id="label-light" cx=".19" cy=".24" r=".86">
+      <stop stop-color="#fff" stop-opacity=".38"/><stop offset="1" stop-color="#fff" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="label-edge" x1="0" y1="0" x2=".2" y2="1">
+      <stop stop-color="#fff" stop-opacity=".7"/><stop offset=".3" stop-color="#fff" stop-opacity=".16"/><stop offset=".85" stop-color="#193b64" stop-opacity=".38"/><stop offset="1" stop-color="#fff" stop-opacity=".35"/>
+    </linearGradient>
+    <linearGradient id="slider" x1="0" y1="0" x2="1" y2="0">
+      <stop stop-color="#969c9f"/><stop offset=".28" stop-color="#e4e4dc"/><stop offset=".7" stop-color="#c8cbc8"/><stop offset="1" stop-color="#757d87"/>
+    </linearGradient>
+    <radialGradient id="shadow">
+      <stop stop-color="#000" stop-opacity=".31"/><stop offset=".48" stop-color="#000" stop-opacity=".19"/><stop offset="1" stop-color="#000" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <g id="ground-shadow">
+    <ellipse cx="203" cy="291" rx="111" ry="20" fill="url(#shadow)"/>
+    <ellipse cx="203" cy="291" rx="91" ry="6" fill="url(#shadow)"/>
+  </g>
+  <g id="shell">
+    <use xlink:href="#outline" fill="url(#rim)" stroke="#07162f" stroke-width=".9" stroke-linejoin="round"/>
+    <path d="M118.8 49.5 H260.1 L292 81 V120.1 H290.3 Q286 120.1 286 124.4 V135.8 Q286 140 290.3 140 H292 V282.2 Q292 287.3 287 287.3 H228.9 L227.8 285.8 H177.7 L176.6 287.3 H118.8 Q113.6 287.3 113.6 282.2 V162.6 H118.5 V103 H113.6 V54.8 Q113.6 49.5 118.8 49.5 Z" fill="url(#plastic)" stroke="url(#bevel)" stroke-width="1.25" stroke-linejoin="round"/>
+    <g clip-path="url(#shell-clip)">
+      <path d="M119 51 H260 L290 81 V87 C244 60 177 61 115 82 V56 Q115 51 119 51 Z" fill="url(#gloss)"/>
+      <path d="M115.4 100 V55 Q115.4 51.2 119 51.2 H259.9 L289.8 81.2" fill="none" stroke="#b5c8ea" stroke-opacity=".37" stroke-width=".65" stroke-linecap="round"/>
+      <path d="M114 282.2 Q114 287 119 287 H176.2 M229 287 H286.7 Q291.8 287 291.8 282 V144" fill="none" stroke="#070f28" stroke-opacity=".68" stroke-width="1.2"/>
+    </g>
+    <path d="M116 104.3 H120.8 V160 H115.7 V159.5 H116 Z" fill="#0a1738"/>
+    <path d="M289 124 V136" stroke="#090f25" stroke-width="1.15"/>
+    <path d="M290 138 H294.3" stroke="#8195bf" stroke-opacity=".75" stroke-width=".65"/>
+  </g>
+  <g id="write-protect-switch">
+    <path d="M111.5 106.2 H117.6 V130.1 H111.5 Q110.1 129.8 110.1 128.1 V108.1 Q110.1 106.5 111.5 106.2 Z" fill="url(#slider)" stroke="#6e7782" stroke-width=".55"/>
+    <path d="M111.7 107.5 V128.4" stroke="#fff" stroke-opacity=".66" stroke-width=".65"/>
+    <path d="M112.1 129.5 H117.5" stroke="#535f70" stroke-width=".65"/>
+  </g>
+  <g id="label-assembly">
+    <rect x="120.9" y="71.9" width="162.8" height="205.2" rx="14.3" fill="url(#recess)" stroke="#0d1b40" stroke-width=".85"/>
+    <use xlink:href="#label" fill="url(#paper)"/>
+    <g id="label-decoration" clip-path="url(#label-clip)">
+      <use xlink:href="#label" fill="url(#label-light)"/>
+      <rect x="124" y="75.4" width="156.4" height="19.5" fill="url(#band)"/>
+      <rect x="124" y="75.4" width="156.4" height="19.5" fill="url(#band-sheen)"/>
+      <path d="M124 95 H280.4" stroke="#244b78" stroke-opacity=".55" stroke-width=".8"/>
+      <!-- Subtle printed curves, deliberately not a logo or symbol. -->
+      <path d="M124 247 C155 209 220 193 281 196 V274 H124 Z" fill="#e2f4fc" opacity=".14"/>
+      <path d="M124 256 C167 225 218 215 281 218 V274 H124 Z" fill="#215d91" opacity=".10"/>
+      <path d="M124 246 C163 213 215 197 280.4 199" fill="none" stroke="#eefaff" stroke-opacity=".24" stroke-width=".9"/>
+    </g>
+    <use xlink:href="#label" fill="none" stroke="url(#label-edge)" stroke-width=".85"/>
+  </g>
+  <g id="molding-details" fill="none" stroke-linecap="round">
+    <path d="M140 281.2 H263" stroke="#0a1839" stroke-width="1" stroke-opacity=".52"/>
+    <path d="M141 282.2 H262" stroke="#7085b2" stroke-width=".65" stroke-opacity=".38"/>
+  </g>
+</svg>

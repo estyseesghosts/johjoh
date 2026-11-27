@@ -78,10 +78,11 @@ pub struct Johjoh {
     pub field_scale: FieldScaleChoice,
 }
 
-/// Availability and the single explanatory line under the segmented control.
+/// Availability and the optional small secondary line under the compact
+/// display row. HG/SS alone need no redundant explanatory line.
 pub struct ScaleAvailability {
     pub enabled: bool,
-    pub note: &'static str,
+    pub note: Option<&'static str>,
 }
 
 impl Johjoh {
@@ -301,7 +302,9 @@ impl Johjoh {
         if let Some(bytes) = composite::sd_card_svg(&file_name(&path)) {
             self.sd_image = Arc::new(Image::from_bytes(ImageFormat::Svg, bytes));
         }
-        self.push_log(format!("Destination: {}", file_name(&path)));
+        // The full path stays available in Log; the appliance view only shows
+        // the destination name composited on the SD card.
+        self.push_log(format!("Destination: {}", path.display()));
         cx.notify();
     }
 
@@ -575,12 +578,22 @@ pub fn scale_availability_for(games: impl Iterator<Item = Game>, busy: bool) -> 
         }
     }
     let (enabled, note) = match (kohjoh, sinjoh) {
-        (true, true) => (true, "Applies to HeartGold and SoulSilver. Sinjoh doesn't support scaling yet."),
-        (true, false) => (true, "Applies to HeartGold and SoulSilver."),
-        (false, true) => (false, "Display scaling isn't available in Sinjoh yet."),
-        (false, false) => (false, "Available for Kohjoh games."),
+        (true, true) => (true, Some("Sinjoh scaling isn't available yet.")),
+        (true, false) => (true, None),
+        (false, true) => (false, Some("Sinjoh scaling isn't available yet.")),
+        (false, false) => (false, Some("Available for Kohjoh games.")),
     };
     ScaleAvailability { enabled: enabled && !busy, note }
+}
+
+/// The one sentence to the right of the compact selector, owned here so
+/// `render()` never duplicates string matching.
+pub fn scale_description(choice: FieldScaleChoice) -> &'static str {
+    match choice {
+        FieldScaleChoice::SharpWide => "Sharp, wider perspective.",
+        FieldScaleChoice::Original125 => "Upscaled original perspective.",
+        FieldScaleChoice::SharpLarge => "Sharp with bigger sprites.",
+    }
 }
 
 fn fraction(e: &Event) -> Option<f32> {
@@ -690,18 +703,23 @@ mod tests {
     fn scaling_availability_follows_the_port_not_the_filename() {
         let none = scale_availability_for(std::iter::empty(), false);
         assert!(!none.enabled);
-        assert_eq!(none.note, "Available for Kohjoh games.");
+        assert_eq!(none.note, Some("Available for Kohjoh games."));
 
         let platinum = scale_availability_for(std::iter::once(Game::Platinum), false);
         assert!(!platinum.enabled);
-        assert_eq!(platinum.note, "Display scaling isn't available in Sinjoh yet.");
+        assert_eq!(platinum.note, Some("Sinjoh scaling isn't available yet."));
 
         let kohjoh = scale_availability_for([Game::HeartGold, Game::SoulSilver].into_iter(), false);
         assert!(kohjoh.enabled);
+        assert_eq!(kohjoh.note, None, "HG/SS need no redundant second line");
         let mixed = scale_availability_for([Game::HeartGold, Game::Platinum].into_iter(), false);
         assert!(mixed.enabled);
-        assert_eq!(mixed.note, "Applies to HeartGold and SoulSilver. Sinjoh doesn't support scaling yet.");
+        assert_eq!(mixed.note, Some("Sinjoh scaling isn't available yet."));
         let busy = scale_availability_for(std::iter::once(Game::HeartGold), true);
         assert!(!busy.enabled);
+
+        assert_eq!(scale_description(FieldScaleChoice::SharpWide), "Sharp, wider perspective.");
+        assert_eq!(scale_description(FieldScaleChoice::Original125), "Upscaled original perspective.");
+        assert_eq!(scale_description(FieldScaleChoice::SharpLarge), "Sharp with bigger sprites.");
     }
 }
