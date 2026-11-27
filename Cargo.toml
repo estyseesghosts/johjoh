@@ -54,10 +54,10 @@ png = "0.17"
 libm = "0.2.16"
 ureq = "2.12"
 
-# GUI only. Silvestris is pinned to source-list-shell @ d1db8f0c; GPUI is
-# pinned to the exact Zed commit Silvestris (and Lotus) build against, so a
-# single GPUI is resolved. Moving either is a deliberate change.
-silvestris = { git = "https://github.com/estyseesghosts/silvestris", rev = "d1db8f0c6cbe80e80fb1dfebbb5c78990d2b9265" }
+# GUI only. Silvestris is pinned to the reviewed devel/sil-cocoa-fixture
+# revision d575f34; GPUI stays on the exact Zed commit Silvestris builds
+# against, so a single GPUI is resolved. Moving either is deliberate.
+silvestris = { git = "https://github.com/estyseesghosts/silvestris", rev = "d575f34cb7472f86015c7421998464ea6247ec81" }
 gpui = { git = "https://github.com/zed-industries/zed", rev = "6b720973027999bae402df23d469026f4cced988", default-features = false }
 gpui_platform = { git = "https://github.com/zed-industries/zed", rev = "6b720973027999bae402df23d469026f4cced988", default-features = false }
 

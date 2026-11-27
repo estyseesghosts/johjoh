@@ -16,9 +16,10 @@ path = "src/main.rs"
 [dependencies]
 johjoh-core = { workspace = true }
 johjoh-profiles = { workspace = true }
+johjoh-art = { workspace = true }
 gpui = { workspace = true }
 gpui_platform = { workspace = true }
-silvestris = { workspace = true }
+silvestris = { workspace = true, features = ["std-fs"] }
 
 [features]
 # Release builds: one self-contained executable with the bundle inside.
