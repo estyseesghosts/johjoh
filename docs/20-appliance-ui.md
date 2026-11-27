@@ -63,29 +63,52 @@ State rules:
 ## 3. Visual contract (numbers)
 
 The implementer may optically adjust the numbers below by a few pixels during
-the dedicated visual pass, but may **not** redesign the composition.
+the dedicated visual pass, but may **not** redesign the composition. This is
+the locked composition for the visual refinement pass described in
+`docs/21-applicance-ui-refine.txt`; the product contract above still wins on
+behaviour.
 
-- Fixed Aqua-Light utility window, approximately **840 × 600** logical px.
+- Fixed Aqua-Light utility window, approximately **820 × 560** logical px,
+  fixed-size, Light only. Silvestris owns the Aqua title bar and window chrome.
 - Labelled pictorial toolbar (`IconAndLabel`, non-customizable) with exactly
-  two items: Install and Log. Install is selected at startup.
-- **18 px** outer body inset on every side.
-- **12 px** major vertical gaps between body bands.
-- The device deck owns most of the body: deck ≈ **330 px** tall; cartridge
-  region ≈ **500 px** wide on the left; SD region ≈ **220 px** on the right;
-  ≈ **40 px** between them for a quiet connector.
-- Beneath the deck, a recessed graphite status display **72–80 px** tall.
-- The Install control sits in the lower-right; Cancel replaces it during a
-  job. No other body control competes with it.
-- Cartridges are identical, fixed-size objects (visible body ≈ **126 × 112**,
-  label ≈ **76 × 76**, ROM icon NN-scaled 32 → **64 × 64** exactly). The SD
-  card is ≈ **170 × 135** and never shifts between states. All artwork is
-  drawn at its intended slot size (toolbar 32 × 32) with one overhead light
-  source, straight-on shelf perspective, and consistent material weight.
-
-HIG-09 spacing baseline: 8 px between closely related controls, ~12 px around
-separators/groups, ~20 px window margins; then optically tune the bespoke
-deck. Blue/green is reserved for selection/readiness/success. No fake brushed
-metal, no rounded-card parody, no giant whitespace, no emoji or SF Symbols.
+  two items: Install and Log. Install is selected at startup. Pictograms are
+  small full-colour skeuomorphic derivatives, redrawn for their 32 × 32 slot.
+- **18 px** outer body inset on every side. The whole body below the toolbar
+  is **one brushed-metal appliance surface**: a deterministic soft grey
+  gradient, near-horizontal low-contrast streaks, a 1 px upper highlight and
+  lower seam. It is never a white document area, and Silvestris themes are
+  not modified to produce it.
+- Visual hierarchy, top to bottom: pictorial toolbar → cartridge rack and SD
+  card on one device deck → display-scaling control → compact status/action
+  strip. No permanent Build Log pane, no giant bordered group boxes, no
+  two-column dashboard, no cards inside cards, no extra sidebar or wizard.
+- The device deck owns most of the body: deck ≈ **285–310 px** tall; cartridge
+  rack ≈ **470 px** wide; transfer channel ≈ **50–60 px**; SD region ≈
+  **150–165 px** wide. Each loaded cartridge shares one fixed footprint ≈
+  **140–150 px square** including caption/shadow, regardless of how many games
+  are loaded. The SD card's visible body is ≈ **150–165 px** and never shifts
+  between states.
+- The **display-scaling row** is ≈ **50–55 px** tall, directly beneath the
+  deck: one equal-width three-segment control (`1×`, `1.25×`, `2×`, default
+  `1.25×`) plus a single short availability line. No per-cartridge controls.
+- Beneath that, one recessed graphite **status/action strip** ≈ **56–64 px**
+  tall: round lamp, one primary line, optional one-line secondary text,
+  progress when needed, and the single Install / Cancel action bound tightly
+  at the far right. `Open Folder` may appear immediately left of Install after
+  success. There is no separate footer status bar and no oversized result
+  panel.
+- Canonical artwork is the authored SVG source: a dark NDS cartridge with an
+  injected authentic ROM icon in its `game-artwork` clip, and the blue SD card
+  with the destination name on its inset label. Those SVGs are embedded in the
+  binary and are the only source of those shapes. The recessed channel between
+  rack and SD is one small groove with an arrowhead: neutral / blue / active /
+  green, never three parallel connectors.
+- HIG-09 spacing baseline: 8 px between closely related controls, ~12 px
+  around separators/groups, ~18 px window margins; then optically tune the
+  bespoke deck. Blue/green is reserved for selection/readiness/success. No
+  high-contrast repeating stripes, no rounded-card parody, no giant
+  whitespace, no emoji or SF Symbols, no fake metal title bar, no animated
+  grain.
 
 ## 4. Source-level definition of done
 
