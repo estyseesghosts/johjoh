@@ -6,6 +6,8 @@
 //! source from above, straight-on shelf perspective, consistent material
 //! weight. Blue/green is reserved for readiness/success.
 
+pub mod assets;
+
 use std::sync::Arc;
 
 use gpui::{div, img, prelude::*, px, AnyElement, App, Hsla, Image, SharedString, Window};
