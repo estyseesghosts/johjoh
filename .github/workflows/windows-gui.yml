@@ -86,6 +86,11 @@ jobs:
           Expand-Archive bannertool.zip -DestinationPath bannertool
           Copy-Item makerom/makerom.exe $tools
           Copy-Item bannertool/windows-x86_64/bannertool.exe $tools
+      - name: Allow the private Silvestris dependency
+        run: |
+          $token = "${{ secrets.SILVESTRIS_TOKEN }}"
+          git config --global "url.https://x-access-token:$token@github.com/estyseesghosts/silvestris.insteadOf" "https://github.com/estyseesghosts/silvestris"
+          "CARGO_NET_GIT_FETCH_WITH_CLI=true" | Out-File -FilePath $env:GITHUB_ENV -Append
       - name: Build the GUI
         run: |
           $env:PATH = "C:\msys64\mingw64\bin;$env:PATH"
