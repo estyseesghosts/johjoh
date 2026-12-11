@@ -85,6 +85,9 @@ jobs:
           git config --global "url.https://x-access-token:$token@github.com/estyseesghosts/silvestris.insteadOf" "https://github.com/estyseesghosts/silvestris"
           "CARGO_NET_GIT_FETCH_WITH_CLI=true" | Out-File -FilePath $env:GITHUB_ENV -Append
       - name: Build the GUI
+        env:
+          # One file with no VC++ redistributable: the CRT rides inside.
+          RUSTFLAGS: -C target-feature=+crt-static
         run: cargo build --release --locked -p johjoh-gui --features johjoh-gui/embedded-bundle
       - name: Upload the GUI exe
         uses: actions/upload-artifact@v4
