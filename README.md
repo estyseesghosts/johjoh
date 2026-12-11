@@ -90,7 +90,7 @@ release and downloads the asset every time. See
 
 ## Install / building from source
 
-Windows x86_64 is the validated platform; a Linux packaging script exists.
+Windows x86_64 is the validated platform; Linux packages with `tools/package-appimage.sh`.
 Johjoh needs no devkitPro, Python or separately installed makerom/bannertool:
 the tools and forwarder templates are bundled and hash-verified. An internet
 connection is required for installs (fresh runtime download).

@@ -2817,7 +2817,7 @@ dependencies = [
 
 [[package]]
 name = "johjoh-art"
-version = "0.1.0"
+version = "0.0.1"
 dependencies = [
  "johjoh-profiles",
  "johjoh-rom",
@@ -2830,7 +2830,7 @@ dependencies = [
 
 [[package]]
 name = "johjoh-cli"
-version = "0.1.0"
+version = "0.0.1"
 dependencies = [
  "clap",
  "johjoh-art",
@@ -2843,7 +2843,7 @@ dependencies = [
 
 [[package]]
 name = "johjoh-core"
-version = "0.1.0"
+version = "0.0.1"
 dependencies = [
  "hex",
  "johjoh-art",
@@ -2860,7 +2860,7 @@ dependencies = [
 
 [[package]]
 name = "johjoh-ctr"
-version = "0.1.0"
+version = "0.0.1"
 dependencies = [
  "hex",
  "johjoh-art",
@@ -2871,7 +2871,7 @@ dependencies = [
 
 [[package]]
 name = "johjoh-gui"
-version = "0.1.0"
+version = "0.0.1"
 dependencies = [
  "base64",
  "gpui",
@@ -2884,7 +2884,7 @@ dependencies = [
 
 [[package]]
 name = "johjoh-pak"
-version = "0.1.0"
+version = "0.0.1"
 dependencies = [
  "hex",
  "johjoh-profiles",
@@ -2895,7 +2895,7 @@ dependencies = [
 
 [[package]]
 name = "johjoh-profiles"
-version = "0.1.0"
+version = "0.0.1"
 dependencies = [
  "hex",
  "serde",
@@ -2906,7 +2906,7 @@ dependencies = [
 
 [[package]]
 name = "johjoh-release"
-version = "0.1.0"
+version = "0.0.1"
 dependencies = [
  "hex",
  "johjoh-profiles",
@@ -2919,7 +2919,7 @@ dependencies = [
 
 [[package]]
 name = "johjoh-rom"
-version = "0.1.0"
+version = "0.0.1"
 dependencies = [
  "hex",
  "johjoh-profiles",
