@@ -9,14 +9,14 @@ silence_wav = { file = "banner/silence.wav", sha256 = "c4eda5b73f3f486f763f1d932
 
 [games.heartgold]
 forwarder_version = "0.0.6"
-forwarder_source_commit = "7b8e65968ce363a0972ac49de58c8290196c21b5"
+forwarder_source_commit = "a50ae8243a4ca472ebb014c3bd7c5b2695ad0672"
 cia_version = [0, 0, 6]
 forwarder_elf = { file = "game/heartgold/forwarder.elf", sha256 = "465daf680947448d17dc28925e358642b88c91a1eaa223b1f26bd69605578d24" }
 forwarder_rsf = { file = "game/heartgold/forwarder.rsf", sha256 = "0e848d2b555c132528ddc8715c2ccc394343c3c9969b34aa6702049899b9ca93" }
 
 [games.soulsilver]
 forwarder_version = "0.0.6"
-forwarder_source_commit = "7b8e65968ce363a0972ac49de58c8290196c21b5"
+forwarder_source_commit = "a50ae8243a4ca472ebb014c3bd7c5b2695ad0672"
 cia_version = [0, 0, 6]
 forwarder_elf = { file = "game/soulsilver/forwarder.elf", sha256 = "edc96bf1236c938fa6a566562e181fe93ad563382e35813c2d8f178d2db91e77" }
 forwarder_rsf = { file = "game/soulsilver/forwarder.rsf", sha256 = "a6b1ca2ccd21b415dffe3610f6eadfb2c55b28f9d79ff0e1fea28f3c4ec1e6d8" }
