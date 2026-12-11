@@ -55,17 +55,10 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Install Rust 1.98.1 with the GNU target
+      - name: Install Rust 1.98.1
         uses: dtolnay/rust-toolchain@stable
         with:
           toolchain: 1.98.1
-          targets: x86_64-pc-windows-gnu
-      - name: Install MinGW-w64
-        uses: msys2/setup-msys2@v2
-        with:
-          msystem: MINGW64
-          update: false
-          install: mingw-w64-x86_64-gcc
       - name: Download forwarder ELFs
         uses: actions/download-artifact@v4
         with:
@@ -92,11 +85,9 @@ jobs:
           git config --global "url.https://x-access-token:$token@github.com/estyseesghosts/silvestris.insteadOf" "https://github.com/estyseesghosts/silvestris"
           "CARGO_NET_GIT_FETCH_WITH_CLI=true" | Out-File -FilePath $env:GITHUB_ENV -Append
       - name: Build the GUI
-        run: |
-          $env:PATH = "C:\msys64\mingw64\bin;$env:PATH"
-          cargo build --release --locked -p johjoh-gui --features johjoh-gui/embedded-bundle --target x86_64-pc-windows-gnu
+        run: cargo build --release --locked -p johjoh-gui --features johjoh-gui/embedded-bundle
       - name: Upload the GUI exe
         uses: actions/upload-artifact@v4
         with:
           name: johjoh-gui-windows-x86_64
-          path: target/x86_64-pc-windows-gnu/release/johjoh-gui.exe
+          path: target/release/johjoh-gui.exe
