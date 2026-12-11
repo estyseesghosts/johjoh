@@ -1,0 +1,97 @@
+name: Windows GUI
+
+# Builds the self-contained Windows johjoh-gui.exe for a kohjoh release.
+# The forwarder ELFs are compiled here from the pinned kohjoh/sinjoh tags so the
+# johjoh repository does not have to carry binary templates.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  templates:
+    runs-on: ubuntu-latest
+    container: devkitpro/devkitarm@sha256:116afba8df8453961de2936ffab20dd441edf4d682856c1ec8b0e53d7ed0bbf5
+    steps:
+      - name: Check out kohjoh v0.0.6
+        uses: actions/checkout@v4
+        with:
+          repository: estyseesghosts/kohjoh
+          ref: v0.0.6
+          path: kohjoh
+      - name: Check out sinjoh v0.0.2
+        uses: actions/checkout@v4
+        with:
+          repository: estyseesghosts/sinjoh
+          ref: v0.0.2
+          path: sinjoh
+      - name: Build forwarder ELFs
+        shell: bash
+        run: |
+          set -euo pipefail
+          export DEVKITPRO=/opt/devkitpro DEVKITARM=/opt/devkitpro/devkitARM
+          export PATH="$DEVKITARM/bin:$PATH"
+          flags=(-march=armv6k -mtune=mpcore -mfloat-abi=hard -mtp=soft -O2
+                 -D__3DS__ -I"$DEVKITPRO/libctru/include" -specs=3dsx.specs
+                 -L"$DEVKITPRO/libctru/lib")
+          for ed in gold silver; do
+            mkdir -p "out/$ed"
+            arm-none-eabi-gcc "${flags[@]}" -DEDITION=\"$ed\" \
+              kohjoh/tools/forwarder/main.c -lctru -lm -o "out/$ed/forwarder.elf"
+          done
+          mkdir -p out/platinum
+          arm-none-eabi-gcc "${flags[@]}" \
+            sinjoh/tools/forwarder/main.c -lctru -lm -o out/platinum/forwarder.elf
+      - name: Upload forwarder ELFs
+        uses: actions/upload-artifact@v4
+        with:
+          name: forwarder-elfs
+          path: out
+
+  windows:
+    needs: templates
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Rust 1.98.1 with the GNU target
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.98.1
+          targets: x86_64-pc-windows-gnu
+      - name: Install MinGW-w64
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW64
+          update: false
+          install: mingw-w64-x86_64-gcc
+      - name: Download forwarder ELFs
+        uses: actions/download-artifact@v4
+        with:
+          name: forwarder-elfs
+          path: forwarder-elfs
+      - name: Stage forwarder templates
+        run: |
+          Copy-Item forwarder-elfs/gold/forwarder.elf bundled/game/heartgold/
+          Copy-Item forwarder-elfs/silver/forwarder.elf bundled/game/soulsilver/
+          Copy-Item forwarder-elfs/platinum/forwarder.elf bundled/game/platinum/
+      - name: Stage Windows tools
+        run: |
+          $tools = "bundled/native/windows-x86_64"
+          New-Item -ItemType Directory -Force $tools | Out-Null
+          Invoke-WebRequest "https://github.com/3DSGuy/Project_CTR/releases/download/makerom-v0.18.4/makerom-v0.18.4-win_x86_64.zip" -OutFile makerom.zip
+          Invoke-WebRequest "https://github.com/diasurgical/bannertool/releases/download/1.2.0/bannertool.zip" -OutFile bannertool.zip
+          Expand-Archive makerom.zip -DestinationPath makerom
+          Expand-Archive bannertool.zip -DestinationPath bannertool
+          Copy-Item makerom/makerom.exe $tools
+          Copy-Item bannertool/windows-x86_64/bannertool.exe $tools
+      - name: Build the GUI
+        run: |
+          $env:PATH = "C:\msys64\mingw64\bin;$env:PATH"
+          cargo build --release --locked -p johjoh-gui --features johjoh-gui/embedded-bundle --target x86_64-pc-windows-gnu
+      - name: Upload the GUI exe
+        uses: actions/upload-artifact@v4
+        with:
+          name: johjoh-gui-windows-x86_64
+          path: target/x86_64-pc-windows-gnu/release/johjoh-gui.exe
