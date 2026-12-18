@@ -1,5 +1,7 @@
 # johjoh
 
+![johjoh](johjoh.webp)
+
 Johjoh is a small Aqua-Light appliance that installs your own verified
 Pokémon HeartGold, SoulSilver or Platinum ROM for
 [Kohjoh and Sinjoh](https://github.com/estyseesghosts). It is deliberately
